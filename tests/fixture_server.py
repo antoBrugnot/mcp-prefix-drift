@@ -13,6 +13,8 @@ key_order_drift      identical content, JSON keys emitted in a different order
 hint_inconsistent    ttlMs changes on every request
 no_hints             no ttlMs / cacheScope at all (older spec revision)
 replica_disagreement each session gets a fixed but different order
+session_drift        one replica, catalog frozen per session, rotated between
+                     sessions - invisible unless each sample reconnects
 """
 
 from __future__ import annotations
@@ -100,12 +102,16 @@ class FixtureState:
             self.sessions += 1
             return self.sessions
 
-    def tools_for(self, call: int, replica: int) -> list[dict[str, Any]]:
+    def tools_for(self, call: int, replica: int, session: int = 0) -> list[dict[str, Any]]:
         tools = [dict(t) for t in BASE_TOOLS]
         if self.mode == "order_drift":
             return _rotate(tools, call)
         if self.mode == "replica_disagreement":
             return _rotate(tools, replica)
+        if self.mode == "session_drift":
+            # Frozen for the life of a session, different in the next one: what a
+            # server that resolves its catalog once at initialize looks like.
+            return _rotate(tools, session)
         if self.mode == "content_drift":
             tools[0] = dict(tools[0])
             tools[0]["description"] = f"{tools[0]['description']} (revision {call})"
@@ -153,10 +159,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _replica(self) -> int:
+    def _session_number(self) -> int:
         session = self.headers.get("Mcp-Session-Id") or "0"
         digits = "".join(c for c in session if c.isdigit())
-        return int(digits) % 3 if digits else 0
+        return int(digits) if digits else 0
+
+    def _replica(self) -> int:
+        # session_drift is about sessions, not replicas: keep one replica so the
+        # per-instance grouping cannot explain the drift away.
+        if self.state.mode == "session_drift":
+            return 0
+        return self._session_number() % 3
 
     # -- verbs -------------------------------------------------------------
 
@@ -228,7 +241,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "tools/list":
             call = self.state.next_call()
-            result: dict[str, Any] = {"tools": self.state.tools_for(call, replica)}
+            result: dict[str, Any] = {
+                "tools": self.state.tools_for(call, replica, self._session_number())
+            }
             result.update(self.state.hints(call))
             self._send({"jsonrpc": "2.0", "id": request_id, "result": result}, headers)
             return

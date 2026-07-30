@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from .models import ProbeResult, Sample
 from .ratelimit import BudgetExhausted, RateLimiter, RequestBudget
@@ -63,12 +65,18 @@ def probe_server(
     rate_per_sec: float = 2.0,
     retry_base_delay: float = 1.0,
     verify: bool | str = True,
+    session_per_sample: bool = False,
 ) -> ProbeResult:
     """Open `connections` independent MCP sessions and take `samples` rounds.
 
     Samples are strictly sequential — never parallelised against a single server
     (spec §6). Connections exist to spread requests across replicas, not to go
     faster.
+
+    With `session_per_sample`, every sample opens and closes its own session
+    instead. That is the only way to see a catalog resolved once per session:
+    reusing a session returns identical bytes by construction, however unstable
+    the server is between reconnects. It costs two extra requests per sample.
     """
     display_name = name or url
     captured_at = datetime.now(UTC).isoformat(timespec="seconds")
@@ -79,19 +87,64 @@ def probe_server(
         name=display_name, url=url, status="ok", captured_at=captured_at
     )
 
+    def connection(index: int) -> McpConnection:
+        return McpConnection(
+            url,
+            index=index,
+            headers=headers,
+            timeout_ms=timeout_ms,
+            limiter=limiter,
+            budget=budget,
+            retry_base_delay=retry_base_delay,
+            verify=verify,
+        )
+
+    def failed_sample(index: int, method: str, conn_index: int, exc: Exception) -> Sample:
+        return Sample(
+            index=index,
+            method=method,
+            connection=conn_index,
+            captured_at=datetime.now(UTC).isoformat(timespec="seconds"),
+            elapsed_ms=0.0,
+            status=0,
+            headers={},
+            body="",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+    def ok_sample(index: int, method: str, conn_index: int, response: Any) -> Sample:
+        return Sample(
+            index=index,
+            method=method,
+            connection=conn_index,
+            captured_at=datetime.now(UTC).isoformat(timespec="seconds"),
+            elapsed_ms=round(response.elapsed_ms, 2),
+            status=response.status,
+            headers=_clean_headers(response.headers),
+            body=response.message_text,
+        )
+
+    if session_per_sample:
+        if connections > 1:
+            log.info(
+                "--session-per-sample opens one session per sample; "
+                "--connections %d is ignored",
+                connections,
+            )
+        return _probe_reconnecting(
+            result,
+            samples=samples,
+            interval_ms=interval_ms,
+            budget=budget,
+            connection=connection,
+            ok_sample=ok_sample,
+            failed_sample=failed_sample,
+        )
+
     opened: list[McpConnection] = []
     try:
         for i in range(max(1, connections)):
-            conn = McpConnection(
-                url,
-                index=i,
-                headers=headers,
-                timeout_ms=timeout_ms,
-                limiter=limiter,
-                budget=budget,
-                retry_base_delay=retry_base_delay,
-                verify=verify,
-            )
+            conn = connection(i)
             try:
                 conn.open()
             except Exception as exc:  # noqa: BLE001 - reported, never fatal
@@ -129,32 +182,9 @@ def probe_server(
                     result.truncated = True
                     break  # the `if result.truncated` below breaks the sample loop
                 except Exception as exc:  # noqa: BLE001 - a failed sample is data
-                    result.samples.append(
-                        Sample(
-                            index=index,
-                            method=method,
-                            connection=conn.index,
-                            captured_at=datetime.now(UTC).isoformat(timespec="seconds"),
-                            elapsed_ms=0.0,
-                            status=0,
-                            headers={},
-                            body="",
-                            error=f"{type(exc).__name__}: {exc}",
-                        )
-                    )
+                    result.samples.append(failed_sample(index, method, conn.index, exc))
                     continue
-                result.samples.append(
-                    Sample(
-                        index=index,
-                        method=method,
-                        connection=conn.index,
-                        captured_at=datetime.now(UTC).isoformat(timespec="seconds"),
-                        elapsed_ms=round(response.elapsed_ms, 2),
-                        status=response.status,
-                        headers=_clean_headers(response.headers),
-                        body=response.message_text,
-                    )
-                )
+                result.samples.append(ok_sample(index, method, conn.index, response))
             if result.truncated:
                 break
             if interval_ms > 0 and index < samples - 1:
@@ -164,7 +194,71 @@ def probe_server(
             conn.close()
 
     result.requests_made = budget.spent
+    return _finish(result, budget)
+
+
+def _finish(result: ProbeResult, budget: RequestBudget) -> ProbeResult:
+    result.requests_made = budget.spent
     if result.samples and all(s.error for s in result.samples):
         result.status = "unreachable"
         result.error = next(s.error for s in result.samples)
     return result
+
+
+def _probe_reconnecting(
+    result: ProbeResult,
+    *,
+    samples: int,
+    interval_ms: int,
+    budget: RequestBudget,
+    connection: Callable[[int], McpConnection],
+    ok_sample: Callable[[int, str, int, Any], Sample],
+    failed_sample: Callable[[int, str, int, Exception], Sample],
+) -> ProbeResult:
+    """One fresh session per sample, so each sample is a real reconnect."""
+    for index in range(samples):
+        conn = connection(index)
+        try:
+            conn.open()
+        except BudgetExhausted:
+            conn.close()
+            result.truncated = True
+            break
+        except Exception as exc:  # noqa: BLE001 - reported, never fatal
+            conn.close()
+            if not result.methods:
+                # Nothing ever came up: unreachable, exactly as in the shared path.
+                result.status = "unreachable"
+                result.error = f"{type(exc).__name__}: {exc}"
+                return _finish(result, budget)
+            # A session that will not open is a failed sample for every method,
+            # carrying its reason rather than silently shrinking ok_samples.
+            for method in result.methods:
+                result.samples.append(failed_sample(index, method, conn.index, exc))
+            continue
+
+        try:
+            if not result.methods:
+                result.server_info = conn.server_info
+                result.negotiated_protocol = conn.protocol_version
+                result.methods = conn.available_methods()
+            for method in result.methods:
+                try:
+                    response = conn.list_call(method)
+                except BudgetExhausted as exc:
+                    log.warning("%s", exc)
+                    result.truncated = True
+                    break
+                except Exception as exc:  # noqa: BLE001 - a failed sample is data
+                    result.samples.append(failed_sample(index, method, conn.index, exc))
+                    continue
+                result.samples.append(ok_sample(index, method, conn.index, response))
+        finally:
+            conn.close()
+
+        if result.truncated:
+            break
+        if interval_ms > 0 and index < samples - 1:
+            time.sleep(interval_ms / 1000.0)
+
+    return _finish(result, budget)

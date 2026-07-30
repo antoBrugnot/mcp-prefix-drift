@@ -46,6 +46,56 @@ def test_audit_exits_zero_on_a_drifting_server() -> None:
     assert headline["drift_rate"] > 0
 
 
+def test_session_per_sample_flag_surfaces_per_session_drift() -> None:
+    with fixture_server("session_drift") as url:
+        default = runner.invoke(app, ["audit", url, *COMMON, "--format", "json"])
+        reconnecting = runner.invoke(
+            app, ["audit", url, *COMMON, "--format", "json", "--session-per-sample"]
+        )
+    assert default.exit_code == EXIT_OK
+    assert reconnecting.exit_code == EXIT_OK
+
+    def headline_of(result):
+        server = json.loads(result.stdout)["servers"][0]
+        return server, next(d for d in server["drift"] if d["method"] == "tools/list")
+
+    server, drift = headline_of(default)
+    assert drift["classification"] == "stable"
+    assert server["assumptions"]["session_per_sample"] is False
+
+    server, drift = headline_of(reconnecting)
+    assert drift["classification"] == "order_drift"
+    assert server["assumptions"]["session_per_sample"] is True
+
+
+def test_campaign_passes_session_per_sample_through(tmp_path: Path) -> None:
+    with fixture_server("session_drift") as url:
+        config = load_campaign_from_url(url)
+        reports = run_campaign(
+            config,
+            out_dir=tmp_path / "out",
+            samples=4,
+            connections=1,
+            interval_ms=0,
+            timeout_ms=5_000,
+            rate_per_sec=500.0,
+            counter=TokenCounter(model="test-model", mode="estimate"),
+            session_per_sample=True,
+        )
+    drift = next(d for d in reports[0].drift if d.method == "tools/list")
+    assert drift.classification == "order_drift"
+    assert reports[0].assumptions["session_per_sample"] is True
+
+
+def load_campaign_from_url(url: str):
+    import tempfile
+
+    data = {"servers": [{"name": "fixture", "url": url}]}
+    path = Path(tempfile.mkdtemp()) / "servers.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return load_campaign(path)
+
+
 def test_fail_over_drift_is_opt_in_and_exits_three() -> None:
     with fixture_server("order_drift") as url:
         result = runner.invoke(

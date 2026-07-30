@@ -198,8 +198,14 @@ def analyse_method(
     drift.unique_digests = len(order)
     drift.variant_count = len(order)
     # Straight from spec §4.1. Denominator is the requested sample count, so the
-    # figure answers "what fraction of reconnects met a new catalog?", not
-    # "what fraction of pairs differed".
+    # figure answers "what fraction of samples met a new catalog?", not "what
+    # fraction of pairs differed".
+    #
+    # Read "sample" literally. By default the probe opens `--connections`
+    # sessions and reuses them, so a sample is a request on a live session, not
+    # a reconnect: a server that resolves its catalog once at `initialize` is
+    # byte-stable here and still costs a reconnecting client its prefix. Only
+    # `--session-per-sample` makes a sample a reconnect.
     drift.drift_rate = (len(order) - 1) / len(method_samples) if method_samples else 0.0
     drift.item_count = len(baseline_items)
 

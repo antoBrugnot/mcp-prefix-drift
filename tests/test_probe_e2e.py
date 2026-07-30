@@ -71,6 +71,41 @@ def test_each_defect_is_classified(mode: str, expected: str) -> None:
     assert drift.events and drift.events[0].detail
 
 
+def test_per_session_catalogs_look_stable_when_sessions_are_reused() -> None:
+    """The blind spot, stated as a test rather than left implicit.
+
+    A server that resolves its catalog once per session returns identical bytes
+    for every sample taken on that session. Reusing one session therefore cannot
+    see the drift a reconnecting client would pay for.
+    """
+    drift = headline(run("session_drift", connections=1))
+    assert drift.classification == STABLE
+    assert drift.variant_count == 1
+
+
+def test_session_per_sample_sees_per_session_catalogs() -> None:
+    drift = headline(run("session_drift", connections=1, session_per_sample=True))
+    assert drift.classification == ORDER_DRIFT
+    assert drift.variant_count > 1
+    # One replica throughout: the drift cannot be attributed to load balancing.
+    assert len(drift.instances) == 1
+
+
+def test_session_per_sample_reconnects_once_per_sample() -> None:
+    probe = run("stable", connections=1, samples=4, session_per_sample=True)
+    assert probe.status == "ok"
+    drift = headline(probe)
+    assert drift.ok_samples == 4
+    # 4 samples x (initialize + initialized + tools/list + prompts/list).
+    assert probe.requests_made == 16
+
+
+def test_session_per_sample_warns_when_the_budget_cannot_cover_the_samples() -> None:
+    probe = run("stable", connections=1, samples=40, session_per_sample=True, request_budget=10)
+    assert probe.truncated is True
+    assert probe.status == "ok"
+
+
 def test_key_order_drift_names_key_ordering_as_the_cause() -> None:
     drift = headline(run("key_order_drift"))
     assert any("key order differs" in e.detail for e in drift.events)

@@ -105,6 +105,26 @@ carries `failed_samples` and `top_failure_reason`. A server that answers one
 call in twenty must never read like a server that answered all twenty
 identically.
 
+### What a sample is, and what the default mode cannot see
+
+By default the tool opens `--connections` sessions once and reuses them for
+every sample. A sample is therefore a request on a live session, **not** a
+reconnect. A server that resolves its catalog at `initialize` — feature flags
+read once, tools filtered by the token's scopes — returns identical bytes for
+every sample on that session and is reported `stable`, while a client that
+reconnects each session re-pays for the whole catalog.
+
+`--session-per-sample` opens and closes a session per sample, which makes each
+sample a real reconnect and that drift visible. It costs two extra requests per
+sample (`initialize` plus the initialized notification), so with the default
+96-request budget expect roughly 19 samples over three list methods; the run
+warns before collecting if the budget cannot cover `--samples`. `--connections`
+is ignored in this mode — every sample already opens its own connection.
+
+The fixture server has a `session_drift` mode reproducing exactly this, and two
+tests pin both halves: default mode reports `stable`, `--session-per-sample`
+reports `order_drift`, same server.
+
 Order drift usually appears **only** behind a load balancer — a single local
 instance will look perfectly stable. `--connections 1` therefore cannot see
 replica disagreement at all, and the default of 4 exists for that reason. So the

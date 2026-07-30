@@ -94,6 +94,30 @@ def _resolve_verify(insecure: bool, ca_bundle: Path | None) -> bool | str:
     return True
 
 
+def _warn_if_budget_is_short(
+    *, samples: int, request_budget: int, session_per_sample: bool
+) -> None:
+    """Say up front that the budget cannot cover the requested samples.
+
+    Truncation is already recorded in the result, but discovering it after the
+    collection has run is a waste of the operator's time and of the server's.
+    Two methods is the common case; the exact figure depends on what the server
+    advertises, so this is a floor, not a prediction.
+    """
+    if not session_per_sample:
+        return
+    floor = samples * 3  # initialize + initialized + one list method
+    if floor > request_budget:
+        log.warning(
+            "--session-per-sample needs at least %d requests for %d samples but the budget "
+            "is %d; the run will stop early and report truncated=true. "
+            "Lower --samples or raise --request-budget.",
+            floor,
+            samples,
+            request_budget,
+        )
+
+
 def _tls_assumptions(verify: bool | str) -> dict[str, object]:
     """Only recorded when non-default: it changes what the bytes are worth."""
     if verify is True:
@@ -153,6 +177,15 @@ def audit(
     name: Optional[str] = typer.Option(None, help="Label for this server in output."),
     samples: int = typer.Option(20, help="Sequential */list calls per method."),
     connections: int = typer.Option(4, help="Independent connections (replica sampling)."),
+    session_per_sample: bool = typer.Option(
+        False,
+        "--session-per-sample",
+        help=(
+            "Reconnect for every sample instead of reusing sessions. The only way to see a "
+            "catalog resolved once per session. Costs 2 extra requests per sample; "
+            "--connections is then ignored."
+        ),
+    ),
     interval: int = typer.Option(500, "--interval", help="Delay between samples, ms."),
     header: Optional[list[str]] = typer.Option(None, "--header", help="K=V, repeatable."),
     auth_env: Optional[str] = typer.Option(None, "--auth-env", help="Env var holding a bearer token."),
@@ -207,6 +240,9 @@ def audit(
 
     verify = _resolve_verify(insecure, ca_bundle)
     headers = _parse_headers(header, auth_env)
+    _warn_if_budget_is_short(
+        samples=samples, request_budget=request_budget, session_per_sample=session_per_sample
+    )
     probe = probe_server(
         url,
         name=name,
@@ -218,11 +254,13 @@ def audit(
         request_budget=request_budget,
         rate_per_sec=rate,
         verify=verify,
+        session_per_sample=session_per_sample,
     )
 
     assumptions = {
         "samples": samples,
         "connections": connections,
+        "session_per_sample": session_per_sample,
         "interval_ms": interval,
         "timeout_ms": timeout,
         "request_budget": request_budget,
@@ -258,6 +296,11 @@ def campaign(
     ),
     samples: int = typer.Option(20),
     connections: int = typer.Option(4),
+    session_per_sample: bool = typer.Option(
+        False,
+        "--session-per-sample",
+        help="Reconnect for every sample. See `audit --help`.",
+    ),
     interval: int = typer.Option(500, "--interval"),
     timeout: int = typer.Option(30_000, "--timeout"),
     pricing: str = typer.Option("pricing.toml", "--pricing"),
@@ -278,6 +321,9 @@ def campaign(
     """Audit many servers from a YAML manifest, at most two at a time."""
     _setup_logging(verbose)
     verify = _resolve_verify(insecure, ca_bundle)
+    _warn_if_budget_is_short(
+        samples=samples, request_budget=request_budget, session_per_sample=session_per_sample
+    )
     campaign_config = load_campaign(config)
     counter = _build_counter(tokens, token_model)
     price_table = _load_pricing_or_warn(pricing)
@@ -297,6 +343,7 @@ def campaign(
         sessions_per_day=sessions_per_day,
         instance_header=instance_header,
         verify=verify,
+        session_per_sample=session_per_sample,
     )
     log.info("wrote report.md, results.csv, results.json, manifest.json to %s", out_dir)
     sys.stdout.write(render(reports, fmt))

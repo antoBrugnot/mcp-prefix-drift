@@ -90,6 +90,7 @@ def run_campaign(
     sessions_per_day: int | None = None,
     instance_header: str | None = None,
     verify: bool | str = True,
+    session_per_sample: bool = False,
 ) -> list[ServerReport]:
     """Probe every server, snapshot every raw response, emit aggregate reports.
 
@@ -99,6 +100,7 @@ def run_campaign(
     defaults = config.defaults
     samples = int(defaults.get("samples", samples))
     connections = int(defaults.get("connections", connections))
+    session_per_sample = bool(defaults.get("session_per_sample", session_per_sample))
     interval_ms = int(defaults.get("interval", defaults.get("interval_ms", interval_ms)))
     timeout_ms = int(defaults.get("timeout", defaults.get("timeout_ms", timeout_ms)))
 
@@ -110,6 +112,7 @@ def run_campaign(
     assumptions = {
         "samples": samples,
         "connections": connections,
+        "session_per_sample": session_per_sample,
         "interval_ms": interval_ms,
         "timeout_ms": timeout_ms,
         "request_budget": request_budget,
@@ -135,6 +138,7 @@ def run_campaign(
                 request_budget=request_budget,
                 rate_per_sec=rate_per_sec,
                 verify=verify,
+                session_per_sample=session_per_sample,
             )
         except Exception as exc:  # noqa: BLE001 - one bad target must not stop the run
             log.error("%s: %s", spec.name, exc)
