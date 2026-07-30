@@ -1,0 +1,40 @@
+# Prices are never hardcoded in the tool. Edit this file, or point --pricing
+# somewhere else. Every model MUST carry `source` and `retrieved_on` so a
+# published figure can be traced back to a dated claim.
+#
+# `cache_read_price_per_mtok` is the price of a prompt-cache *read*. Anthropic
+# documents cache reads at ~0.1x the base input rate; the values below are that
+# multiplier applied to the listed input price. If Anthropic publishes an
+# explicit per-model cache-read rate, replace these with the published number
+# and update `retrieved_on`.
+#
+# Cache *writes* cost more than uncached input (1.25x at 5m TTL, 2x at 1h), so
+# the projection in this tool is conservative: it prices a cache miss as
+# (input - cache_read) and ignores the extra write premium a re-populated cache
+# also incurs.
+
+[defaults]
+sessions_per_day = 1000
+days_per_month = 30
+
+[models.claude-opus-5]
+display_name = "Claude Opus 5"
+input_price_per_mtok = 5.00
+cache_read_price_per_mtok = 0.50
+source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+retrieved_on = "2026-07-29"
+
+[models.claude-sonnet-5]
+display_name = "Claude Sonnet 5"
+input_price_per_mtok = 3.00
+cache_read_price_per_mtok = 0.30
+source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+retrieved_on = "2026-07-29"
+note = "List price. An introductory rate of $2.00/MTok input applies through 2026-08-31."
+
+[models.claude-haiku-4-5]
+display_name = "Claude Haiku 4.5"
+input_price_per_mtok = 1.00
+cache_read_price_per_mtok = 0.10
+source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+retrieved_on = "2026-07-29"

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-prefix-drift"
+version = "0.1.0"
+description = "Measure what a remote MCP server's tool catalog costs its clients: prefix drift and catalog weight."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "mcp-prefix-drift contributors" }]
+keywords = ["mcp", "prompt-cache", "tokens", "diagnostics"]
+
+dependencies = [
+    "httpx>=0.27",
+    "typer>=0.12",
+    "rich>=13.7",
+    "anthropic>=0.40",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.urls]
+Homepage = "https://github.com/mcp-prefix-drift/mcp-prefix-drift"
+Source = "https://github.com/mcp-prefix-drift/mcp-prefix-drift"
+
+[project.scripts]
+prefixdrift = "prefix_drift.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prefix_drift"]
+
+# Ship the default pricing table inside the wheel so `uvx mcp-prefix-drift`
+# projects costs without the user first fetching a pricing.toml. A local
+# ./pricing.toml (or --pricing) always wins over this copy.
+[tool.hatch.build.targets.wheel.force-include]
+"pricing.toml" = "prefix_drift/pricing.default.toml"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

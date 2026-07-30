@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local audit output. Snapshots are meant to be published *deliberately*
+# alongside an analysis (see DISCLOSURE.md), not committed by accident.
+campaign-out/
+campaign-*/
+snapshots/
+*.snapshot/
+*.log
+
+# Machine-local editor/tooling state.
+.claude/settings.local.json

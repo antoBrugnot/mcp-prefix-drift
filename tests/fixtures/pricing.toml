@@ -1,0 +1,21 @@
+# Frozen pricing for golden-file tests. Never update this to track real prices;
+# that is what the top-level pricing.toml is for. Golden output must not churn
+# when a real price changes.
+
+[defaults]
+sessions_per_day = 1000
+days_per_month = 30
+
+[models.test-expensive]
+display_name = "Test Expensive"
+input_price_per_mtok = 5.00
+cache_read_price_per_mtok = 0.50
+source = "tests/fixtures/pricing.toml"
+retrieved_on = "2026-01-01"
+
+[models.test-cheap]
+display_name = "Test Cheap"
+input_price_per_mtok = 1.00
+cache_read_price_per_mtok = 0.10
+source = "tests/fixtures/pricing.toml"
+retrieved_on = "2026-01-01"

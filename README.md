@@ -1,0 +1,299 @@
+# mcp-prefix-drift
+
+One command, one output block, one number:
+
+```console
+$ prefixdrift audit https://mcp.example.com/mcp --samples 20 --connections 4
+```
+
+```
+────────────────────────────── example-docs ──────────────────────────────
+url                  https://mcp.example.com/mcp
+MCP-Protocol-Version 2026-07-28
+
+Prefix stability
+┏━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ method     ┃ items ┃ ok/samples ┃ variants ┃ drift_rate ┃ classification┃
+┡━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ tools/list │    31 │      20/20 │        4 │      0.150 │ order_drift   │
+└────────────┴───────┴────────────┴──────────┴────────────┴───────────────┘
+
+tools/list: not byte-stable: same tools, different array order, so a caching
+client cannot reuse its prefix.
+drift_rate = (unique_digests - 1) / samples = (4 - 1) / 20 = 0.150
+
+tools/list by observed instance
+  x-served-by=web-1   5 samples  1 variant   internally stable: yes
+  x-served-by=web-2   5 samples  1 variant   internally stable: yes
+  x-served-by=web-3   5 samples  1 variant   internally stable: yes
+  x-served-by=web-4   5 samples  1 variant   internally stable: yes
+finding  each observed instance is internally stable but they disagree with
+         each other.
+
+Catalog weight (tool bloat): 18,400 tokens across 31 tools, schema_share 71.2%
+
+Projected monthly re-billing
+  claude-opus-5    $3,726.00
+  0.1500 (drift_rate) x 1000 (sessions/day) x 30 (days) x 18400 (catalog
+  tokens) x ($5.00 - $0.50)/MTok = $3,726.00/month
+```
+
+> **The output above is illustrative, not a measurement of a real server.** No
+> third-party server is named with numbers in this README. Real measurements are
+> published only through the process in [DISCLOSURE.md](DISCLOSURE.md) — which
+> means the maintainers were contacted first and their reply is included. To
+> reproduce a real figure yourself, point `prefixdrift audit` at a server you
+> operate, or run it against the fixture server in `tests/fixture_server.py`,
+> which reproduces every defect above on demand.
+
+## The honest framing
+
+**The client decides whether to honour `ttlMs`.** This tool measures whether a
+server *makes caching possible*, not whether caching is happening in any
+particular client. It will never tell you that a server broke your cache,
+because it cannot know that. It tells you that a server's catalog is not
+byte-stable, so a caching client cannot reuse its prefix.
+
+**Cost projections are a model, not a measurement.** Every projection prints its
+formula with the substituted values next to it, along with the price it used,
+where that price came from, and when it was retrieved. Disagree with the
+assumptions, not with a bare dollar figure. The `sessions_per_day` input is
+yours to supply; the default of 1000 is arbitrary and always printed.
+
+The caveat is a credibility asset. It is stated here, in `--format md`, in
+`--format table`, and in the JSON payload.
+
+## Terminology
+
+> *Prefix drift* — when a server's `tools/list` response is not byte-stable
+> across calls or replicas, so a caching client cannot reuse its prompt prefix
+> and re-pays for the whole catalog.
+
+That is the term this project is named after, and it is the only word used for
+the phenomenon — in output labels, in flag names (`--fail-over-drift`), in issue
+templates, in commit messages. There are deliberately no synonyms.
+
+The other half of the problem is *catalog weight*, and it already has a name:
+**tool bloat**. That term is used as-is and credited as prior art. The
+contribution here is naming the half that had no name.
+
+## What it measures
+
+Two avoidable mechanisms by which a remote MCP server costs its clients money:
+
+1. **Prefix drift.** A `tools/list` response that is not byte-stable across
+   calls or replicas invalidates a caching client's prompt cache on every
+   reconnect, so the whole tool catalog is re-billed at the full input rate
+   instead of the cache-read rate.
+2. **Catalog weight.** Oversized descriptions and schemas that sit in every
+   request's context window whether the model uses them or not.
+
+Drift events are classified, because the classes differ enormously in how hard
+they are to fix:
+
+| class | meaning |
+| --- | --- |
+| `stable` | one digest throughout |
+| `order_drift` | same set of tools, different array order — usually an unordered map or inconsistent replicas. Cheapest to fix, most expensive to ignore. |
+| `content_drift` | names, descriptions or schemas actually differ |
+| `count_drift` | different number of tools — feature flags, per-request filtering |
+| `insufficient_samples` | fewer than two samples came back with a catalog, so there was no pair to compare. Not a stability result: read the failed-sample reasons the run prints and re-run. |
+
+A sample that fails is data, not noise. Every run prints `ok/samples`, and any
+run with failures prints each failure reason with its count — `--format csv`
+carries `failed_samples` and `top_failure_reason`. A server that answers one
+call in twenty must never read like a server that answered all twenty
+identically.
+
+Order drift usually appears **only** behind a load balancer — a single local
+instance will look perfectly stable. `--connections 1` therefore cannot see
+replica disagreement at all, and the default of 4 exists for that reason. So the
+tool opens
+`--connections` independent connections rather than reusing one, attributes each
+sample to the instance that served it, and reports drift both overall and
+grouped by instance. "Each replica is internally stable but they disagree with
+each other" shows up as its own finding — it is the most common and most costly
+pattern.
+
+## What it is not
+
+**This is not a conformance or compliance checker.** That space is already
+occupied by the official [MCP Inspector](https://github.com/modelcontextprotocol/inspector)
+and by [`@yawlabs/mcp-compliance`](https://www.npmjs.com/package/@yawlabs/mcp-compliance),
+among others. There are no protocol tests here, no lifecycle tests, no letter
+grades and no pass/fail spec matrix. Also out of scope: any caching proxy or
+gateway (this is diagnostic only), fixing servers or rewriting their
+descriptions, and a web UI.
+
+**It never calls a tool.** Read-only discovery methods only — `tools/list`,
+`prompts/list`, `resources/list`. There is no code path in this repository that
+can emit `tools/call`.
+
+The single question it answers: *is this server cache-friendly, and what does
+its catalog cost?*
+
+## Install
+
+```console
+$ uvx mcp-prefix-drift audit https://mcp.example.com/mcp
+```
+
+Zero install. Or, for development:
+
+```console
+$ uv venv && uv pip install -e ".[dev]"
+$ pytest
+```
+
+## Usage
+
+```
+prefixdrift audit <url> [options]        # single server
+prefixdrift campaign <servers.yaml>      # batch
+prefixdrift report <snapshot-dir>        # re-analyse offline, no network
+```
+
+| option | default | |
+| --- | --- | --- |
+| `--samples N` | 20 | sequential `*/list` calls per method |
+| `--connections N` | 4 | independent connections, for replica sampling |
+| `--interval MS` | 500 | delay between samples |
+| `--header K=V` | — | repeatable, for auth |
+| `--auth-env VAR` | — | read a bearer token from the environment |
+| `--snapshot DIR` | — | write raw responses for reproducibility |
+| `--format` | `table` | `table` \| `json` \| `md` \| `csv` |
+| `--out FILE` | stdout | |
+| `--pricing FILE` | `pricing.toml` | |
+| `--sessions-per-day N` | 1000 | projection assumption, always printed |
+| `--timeout MS` | 30000 | |
+| `--tokens` | `auto` | `auto` \| `api` \| `estimate` \| `off` |
+| `--token-model` | `claude-opus-5` | whose tokenizer `count_tokens` uses |
+| `--request-budget N` | 96 | hard cap on requests to one server |
+| `--rate N` | 2.0 | requests/second per host |
+| `--instance-header NAME` | auto | response header to group replicas by |
+| `--fail-over-drift RATE` | off | exit 3 above this drift rate |
+| `--ca-bundle FILE` | system trust | extra CA PEM to trust (see below) |
+| `--insecure` / `-k` | off | skip TLS verification (see below) |
+
+Structured logs go to stderr and results go to stdout, so `| jq` works.
+
+### Behind a TLS-inspecting proxy
+
+On a corporate network (Zscaler, Netskope, a MITM gateway) the audit fails at
+`initialize` with:
+
+```
+unreachable: TlsVerificationError: TLS certificate verification failed for ...
+CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate
+```
+
+The proxy re-signs the connection with a root CA that Python's bundle does not
+trust. Two ways out, in order of preference:
+
+```bash
+prefixdrift audit https://host/mcp --ca-bundle /path/to/corp-root-ca.pem   # trust the proxy CA
+prefixdrift audit https://host/mcp --insecure                              # skip verification
+```
+
+`--ca-bundle` also accepts a directory of hashed certs. Both flags work on
+`campaign` too, and they are mutually exclusive.
+
+If the proxy CA is already in the OS trust store, point at it — Linux/WSL
+usually has `/etc/ssl/certs/ca-certificates.crt`, and macOS keychain exports
+work too. `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` are honoured when set, so an
+already-configured shell needs no flag at all (`httpx` verifies against
+`certifi` and ignores those variables by default; this tool does not).
+
+Either way the measured bytes come from whatever terminates TLS, which is the
+proxy — it is the proxy's response body you are hashing, not the server's. That
+is usually harmless for drift (proxies forward the body untouched) but it does
+change headers, so replica attribution via `x-served-by` / `cf-ray` may be lost.
+When TLS handling is non-default, the snapshot manifest records `tls_verify` and
+`tls_ca_bundle` so a reader knows the chain of custody. Do not publish a finding
+measured through `--insecure`; re-measure from an unproxied network first.
+
+A certificate verification failure is never retried — the chain will not become
+trusted on attempt two, so it costs one request out of the budget.
+
+### Exit codes
+
+`audit` exits **0** even on catastrophic drift. This is a measurement tool, not
+a gate. `--fail-over-drift` exists for anyone who wants CI behaviour, and it is
+off by default.
+
+| code | meaning |
+| --- | --- |
+| 0 | measurement completed |
+| 2 | server unreachable |
+| 3 | `--fail-over-drift` threshold exceeded (opt-in only) |
+
+`campaign` always exits 0: one dead target must not fail a batch run.
+
+### Token counting
+
+Catalog tokens are counted with the Anthropic `count_tokens` endpoint, handing
+the tools to the `tools` parameter exactly as a client would and subtracting a
+no-tools baseline. That makes the headline figure the *billable marginal cost of
+attaching this catalog*, not an estimate of a serialized blob. Results are
+cached by content hash, so identical content is never re-counted.
+
+With no credentials available the tool falls back to a crude offline estimate
+and labels every figure `offline-estimate` in every output format. It never
+presents an estimate as a measurement.
+
+### Snapshots and offline replay
+
+`--snapshot DIR` writes every raw response, plus a manifest recording the tool
+version, the spec version, timestamps and all assumptions.
+`prefixdrift report DIR` then reproduces the entire analysis with no network
+access at all. This is a hard requirement, not a convenience: the dataset behind
+any published figure must be re-analysable without touching third-party
+infrastructure a second time. There is a test asserting that `report` over the
+same snapshot is byte-identical twice.
+
+### Campaign mode
+
+```yaml
+servers:
+  - name: example-docs
+    url: https://mcp.example.com/mcp
+    auth_env: EXAMPLE_TOKEN   # optional
+    notes: optional free text
+defaults:
+  samples: 20
+  connections: 4
+```
+
+At most two servers are probed concurrently, and samples are never parallelised
+against a single server. Unreachable servers are recorded as
+`status: unreachable` and the run continues. Output is `report.md`,
+`results.csv`, `results.json` and a run `manifest.json`, plus a snapshot of every
+raw response under `snapshots/<name>/<iso8601>/`.
+
+## Politeness
+
+Non-negotiable, and enforced by defaults that are awkward to raise:
+
+- discovery methods only, never `tools/call`
+- at most 2 requests/second per host
+- a `User-Agent` identifying the tool and linking to this repo
+- `Retry-After` is honoured
+- a hard budget of 96 requests per server per audit
+
+A full audit should be indistinguishable from a handful of ordinary clients
+connecting. If you are publishing measurements of servers you do not operate,
+read [DISCLOSURE.md](DISCLOSURE.md) first and follow it.
+
+## Spec target
+
+MCP revision **2026-07-28**, which added `ttlMs` and `cacheScope` to
+`tools/list`, `prompts/list`, `resources/list` and `resources/read`, plus a
+deterministic ordering requirement on list results. That revision is what makes
+prefix drift measurable at all.
+
+Servers on older revisions are still worth measuring. Absence of `ttlMs` is
+reported as a finding, not an error, alongside the `MCP-Protocol-Version` the
+server actually responded with.
+
+Transport is Streamable HTTP. The deprecated HTTP+SSE two-endpoint transport is
+not implemented.

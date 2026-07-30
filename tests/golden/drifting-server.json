@@ -1,0 +1,132 @@
+{
+  "disclaimer": "Projection, not measurement. It assumes a caching client, that every session re-fetches the catalog, and the sessions/day figure below. The client decides whether to honour ttlMs at all; this tool only measures whether the server makes caching possible.",
+  "servers": [
+    {
+      "assumptions": {
+        "connections": 2,
+        "days_per_month": 30,
+        "interval_ms": 500,
+        "pricing_file": "tests/fixtures/pricing.toml",
+        "samples": 4,
+        "sessions_per_day": 1000
+      },
+      "captured_at": "2026-01-01T00:00:00+00:00",
+      "catalog": {
+        "extra_field_tokens": 7,
+        "heaviest": [
+          {
+            "description_tokens": 17,
+            "name": "search_documents",
+            "tokens": 90
+          },
+          {
+            "description_tokens": 15,
+            "name": "fetch_document",
+            "tokens": 62
+          }
+        ],
+        "longest_description_tokens": 17,
+        "longest_description_tool": "search_documents",
+        "mean_tokens": 76.0,
+        "median_tokens": 76.0,
+        "model": "test-model",
+        "notes": [
+          "Token figures are an OFFLINE ESTIMATE (~chars/3.5), not a measurement. Set ANTHROPIC_API_KEY (or run `ant auth login`) for exact counts.",
+          "Per-tool figures are marginal costs measured one tool at a time; they do not sum to the total because the tool block has fixed framing overhead.",
+          "7 tokens come from title/outputSchema/annotations, which clients inject but the Anthropic tools schema does not carry; those are counted as text."
+        ],
+        "schema_share": 0.4684,
+        "schema_tokens": 74,
+        "token_source": "offline-estimate",
+        "tool_count": 2,
+        "total_tokens": 158
+      },
+      "drift": [
+        {
+          "classification": "order_drift",
+          "cross_instance_disagreement": true,
+          "drift_rate": 0.25,
+          "events": [
+            {
+              "classification": "order_drift",
+              "detail": "same items, different array order: search_documents@0->1, fetch_document@1->0",
+              "digest": "2f0d8c3e523e2dc2d1f7ed8e11312f09947db6112976700e0e3e6d55275d4bb6",
+              "first_seen_sample": 1,
+              "occurrences": 2,
+              "variant": 1
+            }
+          ],
+          "failed_samples": 0,
+          "failure_reasons": [],
+          "hints": {
+            "cache_scope_consistent": true,
+            "cache_scope_present": true,
+            "cache_scope_values": [
+              "global"
+            ],
+            "inconsistent_hints": false,
+            "notes": [],
+            "ttl_ms_consistent": true,
+            "ttl_ms_present": true,
+            "ttl_ms_values": [
+              300000
+            ]
+          },
+          "instances": [
+            {
+              "instance": "x-served-by=replica-a",
+              "internally_stable": true,
+              "samples": 2,
+              "unique_digests": 1
+            },
+            {
+              "instance": "x-served-by=replica-b",
+              "internally_stable": true,
+              "samples": 2,
+              "unique_digests": 1
+            }
+          ],
+          "item_count": 2,
+          "method": "tools/list",
+          "ok_samples": 4,
+          "samples": 4,
+          "unique_digests": 2,
+          "variant_count": 2
+        }
+      ],
+      "error": null,
+      "methods": [
+        "tools/list"
+      ],
+      "name": "example-docs",
+      "negotiated_protocol": "2026-07-28",
+      "projections": [
+        {
+          "cache_read_price_per_mtok": 0.5,
+          "formula": "0.2500 (drift_rate) x 1000 (sessions/day) x 30 (days) x 158 (catalog tokens) x ($5.00 - $0.50)/MTok = $5.33/month",
+          "input_price_per_mtok": 5.0,
+          "model": "test-expensive",
+          "monthly_waste_usd": 5.33,
+          "retrieved_on": "2026-01-01",
+          "source": "tests/fixtures/pricing.toml"
+        },
+        {
+          "cache_read_price_per_mtok": 0.1,
+          "formula": "0.2500 (drift_rate) x 1000 (sessions/day) x 30 (days) x 158 (catalog tokens) x ($1.00 - $0.10)/MTok = $1.07/month",
+          "input_price_per_mtok": 1.0,
+          "model": "test-cheap",
+          "monthly_waste_usd": 1.07,
+          "retrieved_on": "2026-01-01",
+          "source": "tests/fixtures/pricing.toml"
+        }
+      ],
+      "server_info": {
+        "name": "example-docs",
+        "version": "2.1.0"
+      },
+      "status": "ok",
+      "truncated": false,
+      "url": "https://mcp.example.com/mcp"
+    }
+  ]
+}

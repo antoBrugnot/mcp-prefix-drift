@@ -1,0 +1,20 @@
+# prefixdrift campaign servers.example.yaml
+#
+# Before running this against servers you do not operate, read DISCLOSURE.md.
+
+servers:
+  - name: example-docs
+    url: https://mcp.example.com/mcp
+    auth_env: EXAMPLE_TOKEN # optional; read as a bearer token from the environment
+    notes: optional free text, carried into the snapshot manifest
+
+  - name: example-internal
+    url: https://internal.example.com/mcp
+    headers: # optional; merged into every request
+      X-Tenant: research
+
+defaults:
+  samples: 20
+  connections: 4
+  interval: 500
+  timeout: 30000
