@@ -20,9 +20,10 @@ from .models import ServerReport
 from .pricing import PricingError, load_pricing
 from .probe import probe_server
 from .ratelimit import DEFAULT_RATE_PER_SEC, DEFAULT_REQUEST_BUDGET
-from .render import render
+from .render import render, render_watch
 from .snapshot import find_runs, read_snapshot, run_dir, write_snapshot
 from .tokens import TokenCounter, TokenCountingError
+from .watch import build_watch_report, tick
 
 app = typer.Typer(
     add_completion=False,
@@ -354,6 +355,75 @@ def campaign(
     log.info("wrote report.md, results.csv, results.json, manifest.json to %s", out_dir)
     sys.stdout.write(render(reports, fmt))
     # Campaign never fails on one unreachable target.
+    raise typer.Exit(EXIT_OK)
+
+
+@app.command()
+def watch(
+    config: Path = typer.Argument(..., help="servers.yaml, same format as `campaign`."),
+    journal: Path = typer.Option(..., "--journal", help="Journal directory to append to."),
+    samples: int = typer.Option(3, help="Samples per tick. Short on purpose: the point is between ticks."),
+    connections: int = typer.Option(2),
+    interval: int = typer.Option(500, "--interval"),
+    timeout: int = typer.Option(30_000, "--timeout"),
+    request_budget: int = typer.Option(DEFAULT_REQUEST_BUDGET, "--request-budget"),
+    rate: float = typer.Option(DEFAULT_RATE_PER_SEC, "--rate"),
+    session_per_sample: bool = typer.Option(False, "--session-per-sample"),
+    instance_header: Optional[str] = typer.Option(None, "--instance-header"),
+    ca_bundle: Optional[Path] = typer.Option(None, "--ca-bundle", help="CA bundle PEM to trust."),
+    insecure: bool = typer.Option(False, "--insecure", "-k"),
+    verbose: bool = typer.Option(False, "--verbose"),
+) -> None:
+    """Take one tick and append it to a journal, then exit.
+
+    Nothing stays running: schedule this with cron or a systemd timer. Catalog
+    changes that a single audit cannot see - deploys, feature flags, staged
+    rollouts - only show up between ticks.
+    """
+    _setup_logging(verbose)
+    verify = _resolve_verify(insecure, ca_bundle)
+    entries = tick(
+        load_campaign(config),
+        journal=journal,
+        samples=samples,
+        connections=connections,
+        interval_ms=interval,
+        timeout_ms=timeout,
+        request_budget=request_budget,
+        rate_per_sec=rate,
+        verify=verify,
+        session_per_sample=session_per_sample,
+        instance_header=instance_header,
+    )
+    changed = [e for e in entries if e.digest]
+    log.info(
+        "tick appended %d entries (%d with a catalog) to %s",
+        len(entries),
+        len(changed),
+        journal,
+    )
+    for entry in entries:
+        sys.stdout.write(
+            f"{entry.captured_at} {entry.server} {entry.method} "
+            f"{entry.digest[:12] or entry.status} items={entry.item_count}\n"
+        )
+    raise typer.Exit(EXIT_OK)
+
+
+@app.command("watch-report")
+def watch_report(
+    journal: Path = typer.Argument(..., help="Journal directory written by `watch`."),
+    fmt: str = typer.Option("table", "--format", help="table|json|md|csv"),
+    out: Optional[Path] = typer.Option(None, "--out"),
+) -> None:
+    """Analyse a journal: what changed between ticks, and how often."""
+    if fmt not in {"table", "json", "md", "csv"}:
+        raise typer.BadParameter(f"unknown --format {fmt!r}")
+    report = build_watch_report(journal)
+    text = render_watch(report, fmt)
+    if out:
+        Path(out).write_text(text)
+    sys.stdout.write(text)
     raise typer.Exit(EXIT_OK)
 
 

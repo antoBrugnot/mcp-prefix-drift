@@ -171,6 +171,8 @@ $ pytest
 prefixdrift audit <url> [options]        # single server
 prefixdrift campaign <servers.yaml>      # batch
 prefixdrift report <snapshot-dir>        # re-analyse offline, no network
+prefixdrift watch <servers.yaml> --journal DIR   # one tick, then exit
+prefixdrift watch-report DIR             # what changed between ticks
 ```
 
 | option | default | |
@@ -293,6 +295,40 @@ against a single server. Unreachable servers are recorded as
 `status: unreachable` and the run continues. Output is `report.md`,
 `results.csv`, `results.json` and a run `manifest.json`, plus a snapshot of every
 raw response under `snapshots/<name>/<iso8601>/`.
+
+## Watch mode: stability between runs
+
+An audit samples over seconds, so it sees drift per request and per replica and
+nothing else. A catalog rewritten by a deploy, a feature flag or a staged
+rollout is byte-stable inside every single burst and still costs a caching
+client its prefix. That window is hours to days long, which is the wrong shape
+for a process that has to stay alive.
+
+So nothing stays alive. `watch` takes one short burst, appends what it saw to an
+append-only journal, and exits:
+
+```
+prefixdrift watch servers.yaml --journal watch-journal --samples 3
+prefixdrift watch-report watch-journal
+```
+
+Scheduling belongs to cron or a systemd timer — a crash or a reboot costs the
+ticks that were not taken, nothing more:
+
+```
+17 * * * * cd /srv/prefixdrift && prefixdrift watch servers.yaml --journal watch-journal
+```
+
+The journal is `journal.jsonl`, one line per server and method per tick, plus
+`payloads/<digest>.json` written once per distinct catalog — so a change found
+months later can still be diffed byte for byte without a second visit to anyone's
+infrastructure.
+
+`watch-report` counts runs in **ticks, not hours**. A journal is only as regular
+as whatever schedules it; converting to wall-clock would invent a precision the
+data does not carry. Drift observed *inside* a tick is recorded separately as
+`intra_tick_drift_rate`, so a burst that was already unstable is never read as a
+change between ticks.
 
 ## Politeness
 

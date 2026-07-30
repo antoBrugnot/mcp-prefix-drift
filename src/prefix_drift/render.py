@@ -475,3 +475,120 @@ def render(reports: list[ServerReport], fmt: str) -> str:
     if fmt == "table":
         return render_table(reports)
     raise ValueError(f"unknown format: {fmt}")
+
+
+# ---------------------------------------------------------------------------
+# watch
+# ---------------------------------------------------------------------------
+
+WATCH_CSV_FIELDS = [
+    "server",
+    "url",
+    "method",
+    "ticks",
+    "ok_ticks",
+    "distinct_digests",
+    "changes",
+    "longest_stable_run",
+    "first_tick",
+    "last_tick",
+    "top_digest",
+]
+
+
+def render_watch(report: Any, fmt: str) -> str:
+    """Render a WatchReport. Counts are in ticks, never in wall-clock time.
+
+    A journal is only as regular as whatever schedules it, so converting runs to
+    hours would invent a precision the data does not carry.
+    """
+    if fmt == "json":
+        from dataclasses import asdict as _asdict
+
+        return json.dumps(_asdict(report), indent=2, sort_keys=True) + "\n"
+
+    if fmt == "csv":
+        buffer = io.StringIO()
+        writer = csv.DictWriter(
+            buffer, fieldnames=WATCH_CSV_FIELDS, extrasaction="ignore", lineterminator="\n"
+        )
+        writer.writeheader()
+        for s in report.series:
+            writer.writerow(
+                {
+                    "server": s.server,
+                    "url": s.url,
+                    "method": s.method,
+                    "ticks": s.ticks,
+                    "ok_ticks": s.ok_ticks,
+                    "distinct_digests": s.distinct_digests,
+                    "changes": s.changes,
+                    "longest_stable_run": s.longest_stable_run,
+                    "first_tick": s.first_tick,
+                    "last_tick": s.last_tick,
+                    "top_digest": s.variants[0].digest[:12] if s.variants else "",
+                }
+            )
+        return buffer.getvalue()
+
+    if fmt == "md":
+        out = ["# mcp-prefix-drift watch report", "", f"- journal: `{report.journal}`", ""]
+        out += [
+            "| server | method | ticks | ok | distinct | changes | longest stable run (ticks) |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for s in report.series:
+            out.append(
+                f"| {s.server} | `{s.method}` | {s.ticks} | {s.ok_ticks} | "
+                f"{s.distinct_digests} | {s.changes} | {s.longest_stable_run} |"
+            )
+        for s in report.series:
+            if s.distinct_digests <= 1 and not s.errors:
+                continue
+            out += ["", f"## {s.server} `{s.method}`", ""]
+            for v in s.variants:
+                out.append(
+                    f"- `{v.digest[:12]}` {v.occurrences}x, {v.item_count} items, "
+                    f"first {v.first_seen}, last {v.last_seen}"
+                )
+            for error in s.errors:
+                out.append(f"- error: {error}")
+        return "\n".join(out) + "\n"
+
+    buffer = io.StringIO()
+    console = Console(file=buffer, width=100, highlight=False, soft_wrap=False)
+    table = Table(title=f"Catalog stability across ticks — {report.journal}", title_justify="left")
+    table.add_column("server")
+    table.add_column("method")
+    table.add_column("ticks", justify="right")
+    table.add_column("ok", justify="right")
+    table.add_column("distinct", justify="right")
+    table.add_column("changes", justify="right")
+    table.add_column("longest stable run", justify="right")
+    for s in report.series:
+        table.add_row(
+            s.server,
+            s.method,
+            str(s.ticks),
+            str(s.ok_ticks),
+            str(s.distinct_digests),
+            str(s.changes),
+            f"{s.longest_stable_run} ticks",
+        )
+    console.print(table)
+    console.print(
+        "Runs are counted in ticks, not hours: the journal is only as regular as "
+        "whatever schedules it."
+    )
+    for s in report.series:
+        if s.distinct_digests <= 1 and not s.errors:
+            continue
+        console.print(f"\n[bold]{s.server} {s.method}[/bold] {s.first_tick} -> {s.last_tick}")
+        for v in s.variants:
+            console.print(
+                f"  {v.digest[:12]} seen {v.occurrences}x, {v.item_count} items, "
+                f"first {v.first_seen}, last {v.last_seen}"
+            )
+        for error in s.errors:
+            console.print(f"  [yellow]error[/yellow] {error}")
+    return buffer.getvalue()

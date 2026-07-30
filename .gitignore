@@ -19,3 +19,4 @@ snapshots/
 
 # Machine-local editor/tooling state.
 .claude/settings.local.json
+watch-*/
