@@ -151,10 +151,31 @@ class McpConnection:
     # -- lifecycle ---------------------------------------------------------
 
     def open(self) -> None:
+        self._initialize(SPEC_VERSION)
+        negotiated = self.protocol_version
+        if negotiated and negotiated != SPEC_VERSION:
+            # Some servers bind the session to the version the client *asked
+            # for* and reject every later request that carries the version they
+            # negotiated back — github-mcp-server answers 400 "invalid session".
+            # Reopening on the server's own version is what a client that
+            # supports it would have sent in the first place, and it is the only
+            # interoperable move: the alternative is auditing nothing.
+            log.info(
+                "%s negotiated %s (asked %s); reopening the session on %s",
+                self.url,
+                negotiated,
+                SPEC_VERSION,
+                negotiated,
+            )
+            self._drop_session()
+            self._initialize(negotiated)
+        self._notify("notifications/initialized")
+
+    def _initialize(self, protocol_version: str) -> None:
         response = self._request(
             "initialize",
             {
-                "protocolVersion": SPEC_VERSION,
+                "protocolVersion": protocol_version,
                 "capabilities": {},
                 # `version` is required by the Implementation schema. Omitting it
                 # makes strict SDK servers reject the frame as "not an
@@ -175,7 +196,16 @@ class McpConnection:
         )
         self.server_info = result.get("serverInfo") or {}
         self.capabilities = result.get("capabilities") or {}
-        self._notify("notifications/initialized")
+
+    def _drop_session(self) -> None:
+        """Release the session we are about to replace. Best effort, unbudgeted."""
+        if not self.session_id:
+            return
+        try:
+            self._client.delete(self.url, headers=self._headers())
+        except httpx.HTTPError:
+            pass
+        self.session_id = None
 
     def close(self) -> None:
         if self.session_id:

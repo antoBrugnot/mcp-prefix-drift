@@ -15,6 +15,10 @@ no_hints             no ttlMs / cacheScope at all (older spec revision)
 replica_disagreement each session gets a fixed but different order
 session_drift        one replica, catalog frozen per session, rotated between
                      sessions - invisible unless each sample reconnects
+version_downgrade    negotiates an older protocol than the client asked for, and
+                     binds the session to the *asked* version: any later request
+                     carrying the negotiated one is rejected "invalid session"
+                     (observed on github-mcp-server)
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 SPEC_VERSION = "2026-07-28"
+OLDER_VERSION = "2025-11-25"
 
 BASE_TOOLS: list[dict[str, Any]] = [
     {
@@ -91,6 +96,8 @@ class FixtureState:
         self.calls = 0
         self.sessions = 0
         self.lock = threading.Lock()
+        # session id -> protocol version that session's initialize asked for
+        self.asked_version: dict[str, str] = {}
 
     def next_call(self) -> int:
         with self.lock:
@@ -204,6 +211,21 @@ class Handler(BaseHTTPRequestHandler):
             "x-served-by": f"fixture-replica-{replica}",
         }
 
+        if self.state.mode == "version_downgrade" and method != "initialize":
+            session_id = self.headers.get("Mcp-Session-Id") or ""
+            asked = self.state.asked_version.get(session_id)
+            if asked is not None and self.headers.get("MCP-Protocol-Version") != asked:
+                self._send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "error": {"code": -32000, "message": "invalid session"},
+                    },
+                    {},
+                    status=400,
+                )
+                return
+
         if method == "initialize":
             # Strict like the reference SDKs: an Implementation without `version`
             # is not a valid InitializeRequest, and real servers answer 400
@@ -224,13 +246,20 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             session_number = self.state.next_session()
-            headers["Mcp-Session-Id"] = f"fixture-session-{session_number}"
+            session_id = f"fixture-session-{session_number}"
+            headers["Mcp-Session-Id"] = session_id
+            asked = (request.get("params") or {}).get("protocolVersion") or SPEC_VERSION
+            negotiated = SPEC_VERSION
+            if self.state.mode == "version_downgrade":
+                self.state.asked_version[session_id] = asked
+                negotiated = OLDER_VERSION if asked > OLDER_VERSION else asked
+            headers["MCP-Protocol-Version"] = negotiated
             self._send(
                 {
                     "jsonrpc": "2.0",
                     "id": request_id,
                     "result": {
-                        "protocolVersion": SPEC_VERSION,
+                        "protocolVersion": negotiated,
                         "capabilities": {"tools": {}, "prompts": {}},
                         "serverInfo": {"name": "prefixdrift-fixture", "version": "1.0.0"},
                     },

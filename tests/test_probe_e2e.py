@@ -106,6 +106,21 @@ def test_session_per_sample_warns_when_the_budget_cannot_cover_the_samples() -> 
     assert probe.status == "ok"
 
 
+def test_a_server_that_negotiates_down_is_probed_on_its_own_version() -> None:
+    """github-mcp-server binds the session to the version the client asked for.
+
+    Sending the negotiated version back — which the spec calls for — then gets
+    "invalid session" on every later request. Reopening with the server's own
+    version is the only interoperable move.
+    """
+    probe = run("version_downgrade", connections=1)
+    assert probe.status == "ok"
+    assert probe.negotiated_protocol == "2025-11-25"
+    drift = headline(probe)
+    assert drift.ok_samples == 6
+    assert drift.classification == STABLE
+
+
 def test_key_order_drift_names_key_ordering_as_the_cause() -> None:
     drift = headline(run("key_order_drift"))
     assert any("key order differs" in e.detail for e in drift.events)
