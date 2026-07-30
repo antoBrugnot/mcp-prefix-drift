@@ -1,0 +1,41 @@
+# Public MCP endpoints reachable without credentials (probed 2026-07-30).
+# Read DISCLOSURE.md before publishing anything measured here.
+
+servers:
+  - name: deepwiki
+    url: https://mcp.deepwiki.com/mcp
+    notes: Devin DeepWiki, no auth
+
+  - name: gitmcp-docs
+    url: https://gitmcp.io/docs
+    notes: GitMCP generic docs endpoint, no auth
+
+  - name: microsoft-learn
+    url: https://learn.microsoft.com/api/mcp
+    notes: Microsoft Learn docs MCP, no auth
+
+  - name: aws-knowledge
+    url: https://knowledge-mcp.global.api.aws
+    notes: AWS Knowledge MCP, no auth, plain JSON (no SSE)
+
+  - name: cloudflare-docs
+    url: https://docs.mcp.cloudflare.com/mcp
+    notes: Cloudflare docs-ai-search, no auth
+
+  - name: svelte
+    url: https://mcp.svelte.dev/mcp
+    notes: Svelte docs MCP, no auth
+
+  - name: grep-app
+    url: https://mcp.grep.app
+    notes: grep.app code search, no auth
+
+  - name: chakra-ui
+    url: https://mcp.chakra-ui.com/mcp
+    notes: Chakra UI component docs, no auth
+
+defaults:
+  samples: 20
+  connections: 4
+  interval: 500
+  timeout: 30000
