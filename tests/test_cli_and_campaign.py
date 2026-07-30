@@ -87,6 +87,64 @@ def test_campaign_passes_session_per_sample_through(tmp_path: Path) -> None:
     assert reports[0].assumptions["session_per_sample"] is True
 
 
+def write_manifest(tmp_path: Path, url: str, defaults: dict) -> Path:
+    path = tmp_path / "servers.yaml"
+    path.write_text(
+        yaml.safe_dump({"servers": [{"name": "fixture", "url": url}], "defaults": defaults})
+    )
+    return path
+
+
+CAMPAIGN_COMMON = [
+    "--interval", "0",
+    "--timeout", "5000",
+    "--rate", "500",
+    "--tokens", "off",
+    "--connections", "1",
+]
+
+
+def campaign_assumptions(out_dir: Path) -> dict:
+    return json.loads((out_dir / "results.json").read_text())["servers"][0]["assumptions"]
+
+
+def test_explicit_samples_flag_beats_the_manifest_defaults(tmp_path: Path) -> None:
+    with fixture_server("stable") as url:
+        manifest = write_manifest(tmp_path, url, {"samples": 9})
+        result = runner.invoke(
+            app,
+            ["campaign", str(manifest), "--out-dir", str(tmp_path / "out"),
+             "--samples", "3", *CAMPAIGN_COMMON],
+        )
+    assert result.exit_code == EXIT_OK
+    assert campaign_assumptions(tmp_path / "out")["samples"] == 3
+
+
+def test_manifest_defaults_still_apply_when_the_flag_is_absent(tmp_path: Path) -> None:
+    with fixture_server("stable") as url:
+        manifest = write_manifest(tmp_path, url, {"samples": 9})
+        result = runner.invoke(
+            app,
+            ["campaign", str(manifest), "--out-dir", str(tmp_path / "out"), *CAMPAIGN_COMMON],
+        )
+    assert result.exit_code == EXIT_OK
+    assert campaign_assumptions(tmp_path / "out")["samples"] == 9
+
+
+def test_session_per_sample_can_be_turned_off_against_a_manifest_that_enables_it(
+    tmp_path: Path,
+) -> None:
+    with fixture_server("stable") as url:
+        manifest = write_manifest(tmp_path, url, {"samples": 3, "session_per_sample": True})
+        result = runner.invoke(
+            app,
+            ["campaign", str(manifest), "--out-dir", str(tmp_path / "out"),
+             "--no-session-per-sample", *CAMPAIGN_COMMON],
+        )
+    assert result.exit_code == EXIT_OK
+    assert campaign_assumptions(tmp_path / "out")["session_per_sample"] is False
+
+
 def load_campaign_from_url(url: str):
     import tempfile
 

@@ -284,6 +284,10 @@ defaults:
   connections: 4
 ```
 
+The `defaults:` block fills in what you did not pass on the command line. An
+explicit flag always wins over the manifest, which always wins over the built-in
+default — so `--samples 3` against a manifest saying `samples: 9` takes three.
+
 At most two servers are probed concurrently, and samples are never parallelised
 against a single server. Unreachable servers are recorded as
 `status: unreachable` and the run continues. Output is `report.md`,

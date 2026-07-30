@@ -294,15 +294,15 @@ def campaign(
     snapshot: Optional[Path] = typer.Option(
         None, "--snapshot", help="Snapshot root (default: <out-dir>/snapshots)."
     ),
-    samples: int = typer.Option(20),
-    connections: int = typer.Option(4),
-    session_per_sample: bool = typer.Option(
-        False,
-        "--session-per-sample",
-        help="Reconnect for every sample. See `audit --help`.",
+    samples: Optional[int] = typer.Option(None, help="Overrides the manifest. Default: 20."),
+    connections: Optional[int] = typer.Option(None, help="Overrides the manifest. Default: 4."),
+    session_per_sample: Optional[bool] = typer.Option(
+        None,
+        "--session-per-sample/--no-session-per-sample",
+        help="Reconnect for every sample. Overrides the manifest. See `audit --help`.",
     ),
-    interval: int = typer.Option(500, "--interval"),
-    timeout: int = typer.Option(30_000, "--timeout"),
+    interval: Optional[int] = typer.Option(None, "--interval"),
+    timeout: Optional[int] = typer.Option(None, "--timeout"),
     pricing: str = typer.Option("pricing.toml", "--pricing"),
     model: Optional[list[str]] = typer.Option(None, "--model"),
     sessions_per_day: Optional[int] = typer.Option(None, "--sessions-per-day"),
@@ -321,10 +321,16 @@ def campaign(
     """Audit many servers from a YAML manifest, at most two at a time."""
     _setup_logging(verbose)
     verify = _resolve_verify(insecure, ca_bundle)
-    _warn_if_budget_is_short(
-        samples=samples, request_budget=request_budget, session_per_sample=session_per_sample
-    )
     campaign_config = load_campaign(config)
+    _warn_if_budget_is_short(
+        samples=samples if samples is not None else campaign_config.defaults.get("samples", 20),
+        request_budget=request_budget,
+        session_per_sample=bool(
+            session_per_sample
+            if session_per_sample is not None
+            else campaign_config.defaults.get("session_per_sample", False)
+        ),
+    )
     counter = _build_counter(tokens, token_model)
     price_table = _load_pricing_or_warn(pricing)
     reports = run_campaign(

@@ -78,10 +78,10 @@ def run_campaign(
     *,
     out_dir: str | Path,
     snapshot_root: str | Path | None = None,
-    samples: int = 20,
-    connections: int = 4,
-    interval_ms: int = 500,
-    timeout_ms: int = 30_000,
+    samples: int | None = None,
+    connections: int | None = None,
+    interval_ms: int | None = None,
+    timeout_ms: int | None = None,
     request_budget: int = 96,
     rate_per_sec: float = 2.0,
     counter: TokenCounter | None = None,
@@ -90,19 +90,31 @@ def run_campaign(
     sessions_per_day: int | None = None,
     instance_header: str | None = None,
     verify: bool | str = True,
-    session_per_sample: bool = False,
+    session_per_sample: bool | None = None,
 ) -> list[ServerReport]:
     """Probe every server, snapshot every raw response, emit aggregate reports.
 
     A server that cannot be reached is recorded as `status: unreachable` and the
     run continues. A campaign never aborts because one target is down.
     """
+    # Precedence: an explicit argument, then the manifest, then the built-in
+    # default. A caller who passed --samples must not be silently overruled by a
+    # file they did not write.
     defaults = config.defaults
-    samples = int(defaults.get("samples", samples))
-    connections = int(defaults.get("connections", connections))
-    session_per_sample = bool(defaults.get("session_per_sample", session_per_sample))
-    interval_ms = int(defaults.get("interval", defaults.get("interval_ms", interval_ms)))
-    timeout_ms = int(defaults.get("timeout", defaults.get("timeout_ms", timeout_ms)))
+
+    def pick(explicit, keys, fallback):
+        if explicit is not None:
+            return explicit
+        for key in keys:
+            if key in defaults:
+                return defaults[key]
+        return fallback
+
+    samples = int(pick(samples, ("samples",), 20))
+    connections = int(pick(connections, ("connections",), 4))
+    session_per_sample = bool(pick(session_per_sample, ("session_per_sample",), False))
+    interval_ms = int(pick(interval_ms, ("interval", "interval_ms"), 500))
+    timeout_ms = int(pick(timeout_ms, ("timeout", "timeout_ms"), 30_000))
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
