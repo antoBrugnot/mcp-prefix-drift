@@ -34,6 +34,13 @@ servers:
     url: https://mcp.chakra-ui.com/mcp
     notes: Chakra UI component docs, no auth
 
+  # Deliberately dead: the domain does not resolve. Kept as a live check that a
+  # campaign records an unreachable target with its reason and carries on, rather
+  # than aborting the batch or dropping the row.
+  - name: bgpt-dead
+    url: https://mcp.bgpt.pro/mcp
+    notes: unreachable on purpose, DNS does not resolve (checked 2026-07-31)
+
 defaults:
   samples: 20
   connections: 4
