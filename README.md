@@ -1,5 +1,15 @@
 # mcp-prefix-drift
 
+**Every time your agent connects to an MCP server, that server's tool catalog is
+sent to the model. If the catalog comes back byte-for-byte identical, the model
+provider bills it at the cheap cache-read rate. If a single byte moved, the whole
+catalog is billed again at full price — and the client can do nothing about it,
+because the server chose those bytes.**
+
+This tool measures whether a server's catalog is byte-stable, how heavy it is,
+and what that combination costs. It only reads: `tools/list`, `prompts/list`,
+`resources/list`. It never calls a tool.
+
 One command, one output block, one number:
 
 ```console
@@ -46,6 +56,47 @@ Projected monthly re-billing
 > operate, or run it against the fixture server in `tests/fixture_server.py`,
 > which reproduces every defect above on demand.
 
+## Why this exists
+
+Prompt caching turned a formatting detail into a bill. A tool catalog is just
+text sitting at the front of the prompt, and providers charge roughly ten times
+less for a prefix they have already seen. The condition for that discount is
+brutally simple: the bytes must be identical. Not equivalent — identical.
+
+```mermaid
+flowchart LR
+    A["Agent opens a session"] --> B["tools/list"]
+    B --> C{"Same bytes<br/>as last time?"}
+    C -->|"yes"| D["Prefix reused<br/>catalog billed at cache-read rate"]
+    C -->|"no"| E["Prefix cache misses<br/>whole catalog re-billed at full rate"]
+    E --> F["Paid again, every session,<br/>for a catalog that did not change<br/>in any way the model can use"]
+```
+
+The uncomfortable part is who controls that. Not the client, which can only hash
+what it is given. The **server** decides whether its tool array comes out in the
+same order twice, whether a canary rollout swaps a schema mid-afternoon, whether
+two replicas agree. A client author can do everything right and still pay full
+price forever.
+
+So the question worth asking is not *"is my cache working?"* but *"does this
+server make caching possible at all?"* — and until now nothing answered it. MCP
+inspectors check conformance: does the server speak the protocol correctly? A
+conformant server can be perfectly unstable. The 2026-07-28 revision made the gap
+official by adding `ttlMs` and `cacheScope` to list results: caching became a
+thing servers are expected to declare, which means it became a thing worth
+measuring.
+
+Running it against real servers has already turned up things nobody was
+tracking: a catalog on a major host that changes for roughly one session in
+twenty because a feature flag is being rolled out, a game server permuting its
+resource array on every request, and — across every server measured so far — not
+one emitting the new cache hints at all.
+
+The whole design follows from one rule: **a measurement that overstates itself is
+worth less than no measurement.** That is why failed samples print their reason,
+why a run with one usable sample refuses to say `stable`, why every projection
+prints its own formula, and why nothing here can call a tool.
+
 ## The honest framing
 
 **The client decides whether to honour `ttlMs`.** This tool measures whether a
@@ -87,6 +138,34 @@ Two avoidable mechanisms by which a remote MCP server costs its clients money:
    instead of the cache-read rate.
 2. **Catalog weight.** Oversized descriptions and schemas that sit in every
    request's context window whether the model uses them or not.
+
+### Five ways a catalog can move
+
+"Byte-stable" is not one question. A catalog can be rock-solid along one axis and
+fall apart along another, and each axis needs its own sampling to be seen at all.
+Every one of these was added because a real server exposed the blind spot.
+
+```mermaid
+flowchart TD
+    Q["Does the catalog change...?"]
+
+    Q --> A["between two requests<br/>default sampling"]
+    Q --> B["between two replicas<br/>--connections N"]
+    Q --> C["between two reconnects<br/>--session-per-sample"]
+    Q --> D["between two callers<br/>identities: in the manifest"]
+    Q --> E["between today and tomorrow<br/>prefixdrift watch"]
+
+    A --> A1["unordered map, per-request flag"]
+    B --> B1["replicas disagree behind a load balancer"]
+    C --> C1["catalog resolved once at initialize"]
+    D --> D1["tools filtered by scope, plan or account"]
+    E --> E1["deploy, rollout, feature flag"]
+```
+
+The first two are what a plain `audit` sees. The third needs each sample to be a
+real reconnect. The fourth needs the same URL probed as several callers. The
+fifth cannot be seen in one run at all, however long you sample — it needs a
+journal across runs.
 
 Drift events are classified, because the classes differ enormously in how hard
 they are to fix:
@@ -134,6 +213,31 @@ sample to the instance that served it, and reports drift both overall and
 grouped by instance. "Each replica is internally stable but they disagree with
 each other" shows up as its own finding — it is the most common and most costly
 pattern.
+
+## How a measurement is produced
+
+```mermaid
+flowchart LR
+    P["probe<br/>N samples over M sessions<br/>2 req/s, 96-request budget"]
+    P --> C["canonical bytes<br/>no key sorting<br/>no array reordering"]
+    C --> H["sha256 per sample"]
+    H --> V["group into variants<br/>classify each difference"]
+    V --> R["report<br/>+ labelled projection"]
+    P --> S["snapshot<br/>every raw response"]
+    S --> O["prefixdrift report<br/>offline, no network"]
+    O --> R
+```
+
+The load-bearing box is the second one. Canonical serialization here preserves
+JSON key order and array order exactly as received, because *that is the
+measurement*: sorting the keys would quietly repair the very defect being looked
+for and make every server on earth look stable. There is a regression test that
+fails if anyone ever adds `sort_keys=True`.
+
+The snapshot path matters just as much. Any figure this tool produces can be
+re-derived later from stored bytes with no second visit to anyone's
+infrastructure — which is what makes a published number arguable instead of
+merely asserted.
 
 ## What it is not
 
