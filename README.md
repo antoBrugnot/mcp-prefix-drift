@@ -1,3 +1,7 @@
+![A barcode-like band of vertical stripes: evenly spaced and teal on the left,
+progressively slipping out of alignment and shifting to amber then coral on the
+right — a byte-stable catalog degrading into a drifting one.](banner.png)
+
 # mcp-prefix-drift
 
 **Every time your agent connects to an MCP server, that server's tool catalog is
