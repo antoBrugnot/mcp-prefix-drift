@@ -498,6 +498,20 @@ A full audit should be indistinguishable from a handful of ordinary clients
 connecting. If you are publishing measurements of servers you do not operate,
 read [DISCLOSURE.md](DISCLOSURE.md) first and follow it.
 
+## Credits
+
+Built by [Antonin Brugnot](https://github.com/antoninBr), heavily caffeinated,
+who supplied the idea, the direction and the stubbornness to keep asking whether
+the numbers were actually true — which is how most of the bugs in this list got
+found.
+
+Paired with Claude (Opus 5) on the grunt work: transport plumbing, the drift
+classifier, the test suite, and the unglamorous business of being told to prove
+it again.
+
+Every commit carries a `Co-Authored-By` trailer, so the split is in the history
+rather than only in this paragraph.
+
 ## Spec target
 
 MCP revision **2026-07-28**, which added `ttlMs` and `cacheScope` to
