@@ -15,6 +15,8 @@ no_hints             no ttlMs / cacheScope at all (older spec revision)
 replica_disagreement each session gets a fixed but different order
 session_drift        one replica, catalog frozen per session, rotated between
                      sessions - invisible unless each sample reconnects
+identity_scoped      catalog depends on the caller's Authorization header: the
+                     extra tool exists only for an authenticated identity
 version_downgrade    negotiates an older protocol than the client asked for, and
                      binds the session to the *asked* version: any later request
                      carrying the negotiated one is rejected "invalid session"
@@ -109,8 +111,14 @@ class FixtureState:
             self.sessions += 1
             return self.sessions
 
-    def tools_for(self, call: int, replica: int, session: int = 0) -> list[dict[str, Any]]:
+    def tools_for(
+        self, call: int, replica: int, session: int = 0, *, identified: bool = False
+    ) -> list[dict[str, Any]]:
         tools = [dict(t) for t in BASE_TOOLS]
+        if self.mode == "identity_scoped":
+            # Stable for each identity, different between identities: a shared
+            # prefix cache cannot be reused, a per-identity one can.
+            return tools + [dict(EXTRA_TOOL)] if identified else tools
         if self.mode == "order_drift":
             return _rotate(tools, call)
         if self.mode == "replica_disagreement":
@@ -271,7 +279,12 @@ class Handler(BaseHTTPRequestHandler):
         if method == "tools/list":
             call = self.state.next_call()
             result: dict[str, Any] = {
-                "tools": self.state.tools_for(call, replica, self._session_number())
+                "tools": self.state.tools_for(
+                    call,
+                    replica,
+                    self._session_number(),
+                    identified=bool(self.headers.get("Authorization")),
+                )
             }
             result.update(self.state.hints(call))
             self._send({"jsonrpc": "2.0", "id": request_id, "result": result}, headers)

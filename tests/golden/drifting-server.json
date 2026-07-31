@@ -95,6 +95,8 @@
         }
       ],
       "error": null,
+      "identities": [],
+      "identity_disagreement": false,
       "methods": [
         "tools/list"
       ],

@@ -161,6 +161,23 @@ class Projection:
 
 
 @dataclass
+class IdentityCatalog:
+    """The tools/list catalog one identity was served.
+
+    Byte-stability is a claim about one caller. A server can be stable for every
+    identity and still hand each of them different bytes, which costs a shared
+    prefix cache everything and a per-identity cache nothing.
+    """
+
+    name: str
+    status: str
+    digest: str
+    item_count: int
+    tool_names: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+@dataclass
 class ServerReport:
     name: str
     url: str
@@ -173,6 +190,8 @@ class ServerReport:
     catalog: CatalogCost | None = None
     projections: list[Projection] = field(default_factory=list)
     assumptions: dict[str, Any] = field(default_factory=dict)
+    identities: list[IdentityCatalog] = field(default_factory=list)
+    identity_disagreement: bool = False
     error: str | None = None
     truncated: bool = False
 

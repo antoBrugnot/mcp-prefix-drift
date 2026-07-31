@@ -152,6 +152,30 @@ def render_table(reports: list[ServerReport]) -> str:
                     "stable but they disagree with each other."
                 )
 
+        if len(report.identities) > 1:
+            identity_table = Table(
+                title="tools/list by identity", title_justify="left"
+            )
+            identity_table.add_column("identity")
+            identity_table.add_column("status")
+            identity_table.add_column("tools", justify="right")
+            identity_table.add_column("digest")
+            for identity in report.identities:
+                identity_table.add_row(
+                    identity.name,
+                    identity.status,
+                    str(identity.item_count),
+                    identity.digest[:12] or "-",
+                )
+            console.print(identity_table)
+            if report.identity_disagreement:
+                console.print(
+                    "[yellow]finding[/yellow] identities are served different "
+                    "catalogs. Each one may still be byte-stable for its own "
+                    "caller: a per-identity prefix cache works, a shared one "
+                    "cannot."
+                )
+
         for drift in report.drift:
             hints = drift.hints
             console.print(f"\n[bold]{drift.method} cache hints[/bold]")
@@ -312,6 +336,19 @@ def render_markdown(reports: list[ServerReport]) -> str:
                 if event.detail:
                     out.append(f"  - {event.detail}")
 
+        if len(report.identities) > 1:
+            out += ["", "### tools/list by identity", "",
+                    "| identity | status | tools | digest |", "| --- | --- | --- | --- |"]
+            for identity in report.identities:
+                out.append(
+                    f"| {identity.name} | {identity.status} | {identity.item_count} | "
+                    f"`{identity.digest[:12] or '-'}` |"
+                )
+            if report.identity_disagreement:
+                out += ["", "**Finding:** identities are served different catalogs. Each one "
+                        "may still be byte-stable for its own caller: a per-identity prefix "
+                        "cache works, a shared one cannot."]
+
         if report.catalog:
             c = report.catalog
             out += [
@@ -365,6 +402,8 @@ CSV_FIELDS = [
     "top_failure_reason",
     "cross_instance_disagreement",
     "instances_observed",
+    "identities_observed",
+    "identity_disagreement",
     "prompts_drift_rate",
     "resources_drift_rate",
     "ttl_ms_present",
@@ -428,6 +467,8 @@ def _csv_row(report: ServerReport, models: list[str]) -> dict[str, Any]:
         ),
         "cross_instance_disagreement": headline.cross_instance_disagreement if headline else "",
         "instances_observed": len(headline.instances) if headline else "",
+        "identities_observed": len(report.identities),
+        "identity_disagreement": report.identity_disagreement,
         "prompts_drift_rate": f"{prompts.drift_rate:.4f}" if prompts else "",
         "resources_drift_rate": f"{resources.drift_rate:.4f}" if resources else "",
         "ttl_ms_present": hints.ttl_ms_present if hints else "",

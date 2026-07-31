@@ -13,6 +13,18 @@ servers:
     headers: # optional; merged into every request
       X-Tenant: research
 
+  - name: example-multi-tenant
+    url: https://mcp.example.com/mcp
+    # Probe the same URL as several callers and compare the catalogs they get.
+    # Probed in sequence, never in parallel: same host, same 2 req/s cap.
+    identities:
+      - name: anonymous # no auth_env: a deliberate anonymous caller
+      - name: member
+        auth_env: EXAMPLE_TOKEN
+      - name: tenant-b
+        headers:
+          X-Tenant: b
+
 defaults:
   samples: 20
   connections: 4

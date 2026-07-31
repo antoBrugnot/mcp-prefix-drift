@@ -60,6 +60,9 @@ def write_snapshot(
         "requests_made": probe.requests_made,
         "truncated": probe.truncated,
         "error": probe.error,
+        # Promoted out of assumptions: which caller a dataset belongs to decides
+        # whether two snapshots are comparable at all.
+        "identity": assumptions.get("identity"),
         "assumptions": assumptions,
     }
     (path / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")

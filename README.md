@@ -296,6 +296,36 @@ against a single server. Unreachable servers are recorded as
 `results.csv`, `results.json` and a run `manifest.json`, plus a snapshot of every
 raw response under `snapshots/<name>/<iso8601>/`.
 
+### Identities: the same server, different callers
+
+Byte-stability is a claim about one caller. A server can be perfectly stable for
+everyone and still serve each identity a different catalog — tools filtered by
+scope, by plan, by account. That costs a *shared* prefix cache everything and a
+*per-identity* cache nothing, which is a different finding from drift and is
+reported as one.
+
+```yaml
+servers:
+  - name: huggingface
+    url: https://huggingface.co/mcp
+    identities:
+      - name: anonymous            # no auth_env: a deliberate anonymous caller
+      - name: member
+        auth_env: HF_MCP_TOKEN
+      - name: tenant-b
+        headers: { X-Tenant: b }
+```
+
+Measured against `https://huggingface.co/mcp`: 4 tools anonymous, 6 as a signed-in
+member, each byte-stable for its own caller.
+
+The identities of one server are probed **in sequence**, never in parallel: they
+all hit the same host, and the 2 req/s cap applies to hosts, not to manifests. An
+identity without `auth_env` inherits no credentials from the server entry. Each
+identity gets its own dataset under `snapshots/<name>-<identity>/`, because a
+figure comparing identities is not re-analysable if only the first one was kept.
+`--format csv` carries `identities_observed` and `identity_disagreement`.
+
 ## Watch mode: stability between runs
 
 An audit samples over seconds, so it sees drift per request and per replica and
