@@ -14,6 +14,7 @@ dies, or a machine that reboots, costs at most the ticks it did not take.
 
 from __future__ import annotations
 
+import itertools
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -53,7 +54,7 @@ class WatchEntry:
     tool_version: str = __version__
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "WatchEntry":
+    def from_json(cls, data: dict[str, Any]) -> WatchEntry:
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in data.items() if k in known})
 
@@ -203,10 +204,17 @@ def _entries_for(
                 samples=drift.samples,
                 ok_samples=drift.ok_samples,
                 negotiated_protocol=probe.negotiated_protocol,
-                error=None if ok else (drift.failure_reasons[0].reason if drift.failure_reasons else probe.error),
+                error=None if ok else _first_failure(drift, probe),
             )
         )
     return entries
+
+
+def _first_failure(drift, probe) -> str | None:
+    """Why this tick has no catalog: the commonest sample failure, else the probe's."""
+    if drift.failure_reasons:
+        return drift.failure_reasons[0].reason
+    return probe.error
 
 
 def _store_payload(
@@ -294,12 +302,12 @@ def _series_for(server: str, url: str, method: str, group: list[WatchEntry]) -> 
 
     changes = sum(
         1
-        for previous, current in zip(usable, usable[1:], strict=False)
+        for previous, current in itertools.pairwise(usable)
         if previous.digest != current.digest
     )
 
     longest = run = 0
-    for previous, current in zip(usable, usable[1:], strict=False):
+    for previous, current in itertools.pairwise(usable):
         run = run + 1 if previous.digest == current.digest else 0
         longest = max(longest, run)
 

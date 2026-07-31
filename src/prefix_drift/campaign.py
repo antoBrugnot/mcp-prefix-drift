@@ -120,7 +120,9 @@ def _identity_catalog(identity: IdentitySpec, probe: ProbeResult) -> IdentityCat
         status="ok",
         digest=canon_digest(items),
         item_count=len(items),
-        tool_names=[i.get("name", "<unnamed>") if isinstance(i, dict) else "<unnamed>" for i in items],
+        tool_names=[
+            i.get("name", "<unnamed>") if isinstance(i, dict) else "<unnamed>" for i in items
+        ],
     )
 
 
@@ -276,7 +278,9 @@ def run_campaign(
                 "spec_version": SPEC_VERSION,
                 "started_at": started_at,
                 "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "servers": [{"name": s.name, "url": s.url, "notes": s.notes} for s in config.servers],
+                "servers": [
+                    {"name": s.name, "url": s.url, "notes": s.notes} for s in config.servers
+                ],
                 "assumptions": assumptions
                 | {
                     "sessions_per_day": sessions_per_day

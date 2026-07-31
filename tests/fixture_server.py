@@ -118,7 +118,7 @@ class FixtureState:
         if self.mode == "identity_scoped":
             # Stable for each identity, different between identities: a shared
             # prefix cache cannot be reused, a per-identity one can.
-            return tools + [dict(EXTRA_TOOL)] if identified else tools
+            return [*tools, dict(EXTRA_TOOL)] if identified else tools
         if self.mode == "order_drift":
             return _rotate(tools, call)
         if self.mode == "replica_disagreement":
@@ -132,7 +132,7 @@ class FixtureState:
             tools[0]["description"] = f"{tools[0]['description']} (revision {call})"
             return tools
         if self.mode == "count_drift":
-            return tools + [dict(EXTRA_TOOL)] if call % 2 == 0 else tools
+            return [*tools, dict(EXTRA_TOOL)] if call % 2 == 0 else tools
         if self.mode == "key_order_drift":
             return [_reverse_keys(t) for t in tools] if call % 2 == 0 else tools
         return tools
@@ -188,12 +188,12 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- verbs -------------------------------------------------------------
 
-    def do_DELETE(self) -> None:  # noqa: N802 - stdlib naming
+    def do_DELETE(self) -> None:
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def do_POST(self) -> None:  # noqa: N802 - stdlib naming
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
         try:

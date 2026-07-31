@@ -8,8 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from prefix_drift.models import Sample  # noqa: E402
-from prefix_drift.tokens import TokenCounter  # noqa: E402
+from prefix_drift.models import Sample
+from prefix_drift.tokens import TokenCounter
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GOLDEN = Path(__file__).parent / "golden"
@@ -42,7 +42,11 @@ TOOLS = [
 
 def make_sample(index: int, tools: list[dict], *, instance: str, ttl_ms: int = 300_000) -> Sample:
     body = json.dumps(
-        {"jsonrpc": "2.0", "id": index, "result": {"tools": tools, "ttlMs": ttl_ms, "cacheScope": "global"}},
+        {
+            "jsonrpc": "2.0",
+            "id": index,
+            "result": {"tools": tools, "ttlMs": ttl_ms, "cacheScope": "global"},
+        },
         separators=(",", ":"),
     )
     return Sample(

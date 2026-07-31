@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from typing import ClassVar
 from urllib.parse import urlparse
 
 log = logging.getLogger("prefixdrift")
@@ -27,7 +28,10 @@ class BudgetExhausted(RuntimeError):
 class RateLimiter:
     """Process-wide token bucket, one per host, shared across connections."""
 
-    _limiters: dict[str, "RateLimiter"] = {}
+    # One limiter per host, shared by every connection and every identity that
+    # targets it: the 2 req/s cap in DISCLOSURE.md applies to hosts, not to
+    # callers.
+    _limiters: ClassVar[dict[str, RateLimiter]] = {}
     _registry_lock = threading.Lock()
 
     def __init__(self, rate_per_sec: float = DEFAULT_RATE_PER_SEC) -> None:
@@ -38,7 +42,7 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     @classmethod
-    def for_url(cls, url: str, rate_per_sec: float = DEFAULT_RATE_PER_SEC) -> "RateLimiter":
+    def for_url(cls, url: str, rate_per_sec: float = DEFAULT_RATE_PER_SEC) -> RateLimiter:
         """The limiter for this URL's host, creating it on first use.
 
         Limiters are per host and shared process-wide, so every connection to a

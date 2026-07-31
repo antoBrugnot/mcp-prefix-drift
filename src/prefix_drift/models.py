@@ -41,7 +41,7 @@ class Sample:
         return asdict(self)
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "Sample":
+    def from_json(cls, data: dict[str, Any]) -> Sample:
         return cls(**data)
 
 

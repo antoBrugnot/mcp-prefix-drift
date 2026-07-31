@@ -163,6 +163,7 @@ Zero install. Or, for development:
 ```console
 $ uv venv && uv pip install -e ".[dev]"
 $ pytest
+$ ruff check src tests
 ```
 
 ## Usage
@@ -179,6 +180,8 @@ prefixdrift watch-report DIR             # what changed between ticks
 | --- | --- | --- |
 | `--samples N` | 20 | sequential `*/list` calls per method |
 | `--connections N` | 4 | independent connections, for replica sampling |
+| `--session-per-sample` | off | reconnect for every sample (see above); ignores `--connections` |
+| `--name NAME` | the URL | label for this server in the output |
 | `--interval MS` | 500 | delay between samples |
 | `--header K=V` | — | repeatable, for auth |
 | `--auth-env VAR` | — | read a bearer token from the environment |
@@ -196,6 +199,8 @@ prefixdrift watch-report DIR             # what changed between ticks
 | `--fail-over-drift RATE` | off | exit 3 above this drift rate |
 | `--ca-bundle FILE` | system trust | extra CA PEM to trust (see below) |
 | `--insecure` / `-k` | off | skip TLS verification (see below) |
+| `--model NAME` | all in file | pricing model(s) to project, repeatable |
+| `--verbose` | off | debug logging to stderr |
 
 Structured logs go to stderr and results go to stdout, so `| jq` works.
 
@@ -249,7 +254,9 @@ off by default.
 | 2 | server unreachable |
 | 3 | `--fail-over-drift` threshold exceeded (opt-in only) |
 
-`campaign` always exits 0: one dead target must not fail a batch run.
+`campaign` always exits 0: one dead target must not fail a batch run. So do
+`watch` and `watch-report`: a tick that found a server down is a journal entry,
+not a failed command.
 
 ### Token counting
 
@@ -370,6 +377,15 @@ Non-negotiable, and enforced by defaults that are awkward to raise:
 - `Retry-After` is honoured
 - a hard budget of 96 requests per server per audit
 
+The rate limiter is keyed by **host**, shared across every connection, every
+identity and every server entry pointing at it — raising `--connections` or
+listing more identities never raises the request rate one host sees.
+
+Two features multiply *total* traffic even so, and they say what they cost:
+`identities` runs one audit per identity (sequentially, one budget each), and
+`watch` is meant to run on a schedule, so its traffic is whatever you multiply
+one tick by. A tick defaults to 3 samples for that reason.
+
 A full audit should be indistinguishable from a handful of ordinary clients
 connecting. If you are publishing measurements of servers you do not operate,
 read [DISCLOSURE.md](DISCLOSURE.md) first and follow it.
@@ -384,6 +400,15 @@ prefix drift measurable at all.
 Servers on older revisions are still worth measuring. Absence of `ttlMs` is
 reported as a finding, not an error, alongside the `MCP-Protocol-Version` the
 server actually responded with.
+
+2026-07-28 is what every `initialize` asks for, not what the tool insists on. A
+server that negotiates down gets a second `initialize` on its own version, and
+the version actually used is printed on every result. That fallback exists
+because some servers bind the session to the version the *client asked for* and
+answer `400 invalid session` to every later request carrying the version they
+negotiated back — spec-correct clients get locked out, and the audit would
+otherwise report a healthy server as unreachable. It costs one extra request,
+only against servers that negotiate down.
 
 Transport is Streamable HTTP. The deprecated HTTP+SSE two-endpoint transport is
 not implemented.

@@ -99,7 +99,9 @@ def _failure_reasons(samples: list[Sample]) -> list[FailureReason]:
     ]
 
 
-def _hint_report(samples: list[Sample], instances: dict[int, str], protocol: str | None) -> HintReport:
+def _hint_report(
+    samples: list[Sample], instances: dict[int, str], protocol: str | None
+) -> HintReport:
     report = HintReport()
     ttl_by_instance: dict[str, set[str]] = {}
     scope_by_instance: dict[str, set[str]] = {}

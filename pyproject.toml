@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mcp-prefix-drift"
-version = "0.1.0"
+version = "0.2.0"
 description = "Measure what a remote MCP server's tool catalog costs its clients: prefix drift and catalog weight."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.urls]
 Homepage = "https://github.com/mcp-prefix-drift/mcp-prefix-drift"
@@ -38,6 +38,16 @@ packages = ["src/prefix_drift"]
 # ./pricing.toml (or --pricing) always wins over this copy.
 [tool.hatch.build.targets.wheel.force-include]
 "pricing.toml" = "prefix_drift/pricing.default.toml"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "BLE", "RUF"]
+# B008: every Typer option is a function call in a default argument. That is the
+# framework's entire API, not a defect.
+ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

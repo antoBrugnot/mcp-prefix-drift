@@ -259,7 +259,8 @@ def render_markdown(reports: list[ServerReport]) -> str:
         "",
         "## Ranked",
         "",
-        "| server | status | drift_rate | classification | variants | catalog tokens | schema_share |",
+        "| server | status | drift_rate | classification | variants | catalog tokens "
+        "| schema_share |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for report in _ranked(reports):
@@ -314,7 +315,11 @@ def render_markdown(reports: list[ServerReport]) -> str:
             for note in drift.hints.notes:
                 out.append(f"- note: {note}")
             if len(drift.instances) > 1:
-                out += ["", "| instance | samples | variants | internally stable |", "| --- | --- | --- | --- |"]
+                out += [
+                    "",
+                    "| instance | samples | variants | internally stable |",
+                    "| --- | --- | --- | --- |",
+                ]
                 for inst in drift.instances:
                     out.append(
                         f"| `{inst.instance}` | {inst.samples} | {inst.unique_digests} | "

@@ -9,7 +9,6 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Optional
 
 import typer
 
@@ -175,7 +174,7 @@ def _exit_code(reports: list[ServerReport], fail_over_drift: float | None) -> in
 @app.command()
 def audit(
     url: str = typer.Argument(..., help="Streamable HTTP MCP endpoint, e.g. https://host/mcp"),
-    name: Optional[str] = typer.Option(None, help="Label for this server in output."),
+    name: str | None = typer.Option(None, help="Label for this server in output."),
     samples: int = typer.Option(20, help="Sequential */list calls per method."),
     connections: int = typer.Option(4, help="Independent connections (replica sampling)."),
     session_per_sample: bool = typer.Option(
@@ -188,16 +187,18 @@ def audit(
         ),
     ),
     interval: int = typer.Option(500, "--interval", help="Delay between samples, ms."),
-    header: Optional[list[str]] = typer.Option(None, "--header", help="K=V, repeatable."),
-    auth_env: Optional[str] = typer.Option(None, "--auth-env", help="Env var holding a bearer token."),
-    snapshot: Optional[Path] = typer.Option(None, help="Write raw responses here for reproducibility."),
+    header: list[str] | None = typer.Option(None, "--header", help="K=V, repeatable."),
+    auth_env: str | None = typer.Option(None, "--auth-env", help="Env var holding a bearer token."),
+    snapshot: Path | None = typer.Option(
+        None, help="Write raw responses here for reproducibility."
+    ),
     fmt: str = typer.Option("table", "--format", help="table|json|md|csv"),
-    out: Optional[Path] = typer.Option(None, "--out", help="Write output to this file."),
+    out: Path | None = typer.Option(None, "--out", help="Write output to this file."),
     pricing: str = typer.Option("pricing.toml", "--pricing", help="Pricing TOML."),
-    model: Optional[list[str]] = typer.Option(
+    model: list[str] | None = typer.Option(
         None, "--model", help="Pricing model(s) to project. Repeatable. Default: all in the file."
     ),
-    sessions_per_day: Optional[int] = typer.Option(
+    sessions_per_day: int | None = typer.Option(
         None, "--sessions-per-day", help="Projection assumption (default from pricing file: 1000)."
     ),
     timeout: int = typer.Option(30_000, "--timeout", help="Per-request timeout, ms."),
@@ -213,15 +214,18 @@ def audit(
     rate: float = typer.Option(
         DEFAULT_RATE_PER_SEC, "--rate", help="Max requests/second per host. Raising this is on you."
     ),
-    instance_header: Optional[str] = typer.Option(
+    instance_header: str | None = typer.Option(
         None, "--instance-header", help="Response header to group replicas by."
     ),
-    fail_over_drift: Optional[float] = typer.Option(
+    fail_over_drift: float | None = typer.Option(
         None,
         "--fail-over-drift",
-        help="Exit 3 if drift_rate exceeds this. Off by default: this is a measurement tool, not a gate.",
+        help=(
+            "Exit 3 if drift_rate exceeds this. Off by default: this is a measurement "
+            "tool, not a gate."
+        ),
     ),
-    ca_bundle: Optional[Path] = typer.Option(
+    ca_bundle: Path | None = typer.Option(
         None, "--ca-bundle", help="CA bundle PEM to trust (e.g. a corporate TLS proxy root)."
     ),
     insecure: bool = typer.Option(
@@ -292,28 +296,28 @@ def audit(
 def campaign(
     config: Path = typer.Argument(..., help="servers.yaml"),
     out_dir: Path = typer.Option(Path("campaign-out"), "--out-dir", help="Where reports land."),
-    snapshot: Optional[Path] = typer.Option(
+    snapshot: Path | None = typer.Option(
         None, "--snapshot", help="Snapshot root (default: <out-dir>/snapshots)."
     ),
-    samples: Optional[int] = typer.Option(None, help="Overrides the manifest. Default: 20."),
-    connections: Optional[int] = typer.Option(None, help="Overrides the manifest. Default: 4."),
-    session_per_sample: Optional[bool] = typer.Option(
+    samples: int | None = typer.Option(None, help="Overrides the manifest. Default: 20."),
+    connections: int | None = typer.Option(None, help="Overrides the manifest. Default: 4."),
+    session_per_sample: bool | None = typer.Option(
         None,
         "--session-per-sample/--no-session-per-sample",
         help="Reconnect for every sample. Overrides the manifest. See `audit --help`.",
     ),
-    interval: Optional[int] = typer.Option(None, "--interval"),
-    timeout: Optional[int] = typer.Option(None, "--timeout"),
+    interval: int | None = typer.Option(None, "--interval"),
+    timeout: int | None = typer.Option(None, "--timeout"),
     pricing: str = typer.Option("pricing.toml", "--pricing"),
-    model: Optional[list[str]] = typer.Option(None, "--model"),
-    sessions_per_day: Optional[int] = typer.Option(None, "--sessions-per-day"),
+    model: list[str] | None = typer.Option(None, "--model"),
+    sessions_per_day: int | None = typer.Option(None, "--sessions-per-day"),
     tokens: str = typer.Option("auto", "--tokens"),
     token_model: str = typer.Option("claude-opus-5", "--token-model"),
     request_budget: int = typer.Option(DEFAULT_REQUEST_BUDGET, "--request-budget"),
     rate: float = typer.Option(DEFAULT_RATE_PER_SEC, "--rate"),
-    instance_header: Optional[str] = typer.Option(None, "--instance-header"),
+    instance_header: str | None = typer.Option(None, "--instance-header"),
     fmt: str = typer.Option("table", "--format", help="Format echoed to stdout."),
-    ca_bundle: Optional[Path] = typer.Option(None, "--ca-bundle", help="CA bundle PEM to trust."),
+    ca_bundle: Path | None = typer.Option(None, "--ca-bundle", help="CA bundle PEM to trust."),
     insecure: bool = typer.Option(
         False, "--insecure", "-k", help="Skip TLS verification for every target."
     ),
@@ -362,15 +366,17 @@ def campaign(
 def watch(
     config: Path = typer.Argument(..., help="servers.yaml, same format as `campaign`."),
     journal: Path = typer.Option(..., "--journal", help="Journal directory to append to."),
-    samples: int = typer.Option(3, help="Samples per tick. Short on purpose: the point is between ticks."),
+    samples: int = typer.Option(
+        3, help="Samples per tick. Short on purpose: the point is between ticks."
+    ),
     connections: int = typer.Option(2),
     interval: int = typer.Option(500, "--interval"),
     timeout: int = typer.Option(30_000, "--timeout"),
     request_budget: int = typer.Option(DEFAULT_REQUEST_BUDGET, "--request-budget"),
     rate: float = typer.Option(DEFAULT_RATE_PER_SEC, "--rate"),
     session_per_sample: bool = typer.Option(False, "--session-per-sample"),
-    instance_header: Optional[str] = typer.Option(None, "--instance-header"),
-    ca_bundle: Optional[Path] = typer.Option(None, "--ca-bundle", help="CA bundle PEM to trust."),
+    instance_header: str | None = typer.Option(None, "--instance-header"),
+    ca_bundle: Path | None = typer.Option(None, "--ca-bundle", help="CA bundle PEM to trust."),
     insecure: bool = typer.Option(False, "--insecure", "-k"),
     verbose: bool = typer.Option(False, "--verbose"),
 ) -> None:
@@ -414,7 +420,7 @@ def watch(
 def watch_report(
     journal: Path = typer.Argument(..., help="Journal directory written by `watch`."),
     fmt: str = typer.Option("table", "--format", help="table|json|md|csv"),
-    out: Optional[Path] = typer.Option(None, "--out"),
+    out: Path | None = typer.Option(None, "--out"),
 ) -> None:
     """Analyse a journal: what changed between ticks, and how often."""
     if fmt not in {"table", "json", "md", "csv"}:
@@ -431,14 +437,14 @@ def watch_report(
 def report(
     snapshot_dir: Path = typer.Argument(..., help="A snapshot run dir, or a tree of them."),
     fmt: str = typer.Option("table", "--format", help="table|json|md|csv"),
-    out: Optional[Path] = typer.Option(None, "--out"),
+    out: Path | None = typer.Option(None, "--out"),
     pricing: str = typer.Option("pricing.toml", "--pricing"),
-    model: Optional[list[str]] = typer.Option(None, "--model"),
-    sessions_per_day: Optional[int] = typer.Option(None, "--sessions-per-day"),
+    model: list[str] | None = typer.Option(None, "--model"),
+    sessions_per_day: int | None = typer.Option(None, "--sessions-per-day"),
     tokens: str = typer.Option("auto", "--tokens"),
     token_model: str = typer.Option("claude-opus-5", "--token-model"),
-    instance_header: Optional[str] = typer.Option(None, "--instance-header"),
-    fail_over_drift: Optional[float] = typer.Option(None, "--fail-over-drift"),
+    instance_header: str | None = typer.Option(None, "--instance-header"),
+    fail_over_drift: float | None = typer.Option(None, "--fail-over-drift"),
     verbose: bool = typer.Option(False, "--verbose"),
 ) -> None:
     """Re-analyse a snapshot offline. Makes no network requests to the audited server."""

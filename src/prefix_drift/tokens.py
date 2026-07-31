@@ -153,7 +153,7 @@ class TokenCounter:
             # The SDK resolves ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or an
             # `ant auth login` profile. An unset API key does not mean no creds.
             client = anthropic.Anthropic()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if required:
                 raise
             log.info("Anthropic client unavailable (%s); falling back to offline estimate", exc)
@@ -170,7 +170,9 @@ class TokenCounter:
     def _api_count(self, *, tools: list[dict[str, Any]] | None, text: str | None) -> int:
         kwargs: dict[str, Any] = {
             "model": self.model,
-            "messages": [{"role": "user", "content": text}] if text is not None else BASELINE_MESSAGES,
+            "messages": (
+                [{"role": "user", "content": text}] if text is not None else BASELINE_MESSAGES
+            ),
         }
         if tools:
             kwargs["tools"] = tools
@@ -199,7 +201,9 @@ class TokenCounter:
         already on disk are never confused with estimates.
         """
         if self._strict:
-            raise TokenCountingError(f"count_tokens failed and --tokens api forbids estimating: {exc}") from exc
+            raise TokenCountingError(
+                f"count_tokens failed and --tokens api forbids estimating: {exc}"
+            ) from exc
         log.warning("count_tokens unavailable (%s); falling back to offline estimate", exc)
         self.source = ESTIMATE_SOURCE
         self._client = None

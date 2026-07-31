@@ -215,7 +215,7 @@ class McpConnection:
                 pass  # Best effort; a lingering session is the server's to reap.
         self._client.close()
 
-    def __enter__(self) -> "McpConnection":
+    def __enter__(self) -> McpConnection:
         self.open()
         return self
 
